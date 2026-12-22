@@ -57,7 +57,14 @@ internal class FolderOffload(
         // date Photos shows before they are re-uploaded: its modified time is set, and an embedded
         // date is written when the file has none. A file with an embedded date keeps its bytes.
         if (item.captureTimestamp > 0L) {
-            MediaDateStamper.stampIfMissing(file, item.mimeType, item.captureTimestamp)
+            val capture =
+                CaptureTimeReader.read(account.dbPath, item.dedupKey, item.captureTimestamp)
+            MediaDateStamper.stampIfMissing(
+                file,
+                item.mimeType,
+                capture.utcMillis,
+                capture.offsetMillis,
+            )
         }
         // Null when the file cannot be stamped, or stamping left its key unchanged.
         val stamped = ExportStamp.stampFile(file, "${ItemPipeline.STAMP_PREFIX}${item.dedupKey}")

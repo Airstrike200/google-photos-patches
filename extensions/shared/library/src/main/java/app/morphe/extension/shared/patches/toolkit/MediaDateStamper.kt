@@ -7,6 +7,7 @@ import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.SimpleTimeZone
 import java.util.TimeZone
 import java.util.zip.CRC32
 
@@ -26,23 +27,24 @@ internal object MediaDateStamper {
 
     /**
      * Stamps [millis] into [file] if the file has no embedded capture date, and sets `lastModified`.
-     * Returns true when embedded metadata was written.
+     * Returns true when embedded metadata was written. [offsetMillis] is the zone the item was taken
+     * in; without it the device's zone is used for the wall-clock time that is written.
      */
     @JvmStatic
-    fun stampIfMissing(file: File, mime: String?, millis: Long): Boolean {
+    fun stampIfMissing(file: File, mime: String?, millis: Long, offsetMillis: Int? = null): Boolean {
         if (millis <= 0L || !file.exists() || file.length() < 12L) return false
         val stamped =
             when {
-                isJpeg(file, mime) -> stampJpegExif(file, millis)
+                isJpeg(file, mime) -> stampJpegExif(file, millis, zoneOf(offsetMillis))
                 isIsoBmff(file, mime) -> stampIsoBmff(file, millis)
-                isPng(file, mime) -> stampPng(file, millis)
+                isPng(file, mime) -> stampPng(file, millis, zoneOf(offsetMillis))
                 else -> false
             }
         file.setLastModified(millis)
         return stamped
     }
 
-    private fun stampJpegExif(file: File, millis: Long): Boolean =
+    private fun stampJpegExif(file: File, millis: Long, zone: TimeZone): Boolean =
         runCatching {
                 val exif = ExifInterface(file.absolutePath)
                 // A blank, zeroed or pre-1990 date is what an editor leaves after stripping the
@@ -54,14 +56,14 @@ internal object MediaDateStamper {
                 ) {
                     return false
                 }
-                val formatted = formatExifDate(millis)
+                val formatted = formatExifDate(millis, zone)
                 exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, formatted)
                 exif.setAttribute(ExifInterface.TAG_DATETIME, formatted)
                 exif.setAttribute(ExifInterface.TAG_DATETIME_DIGITIZED, formatted)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     exif.setAttribute(
                         ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
-                        formatExifOffset(millis),
+                        formatExifOffset(millis, zone),
                     )
                 }
                 exif.saveAttributes()
@@ -158,7 +160,7 @@ internal object MediaDateStamper {
         }
     }
 
-    private fun stampPng(file: File, millis: Long): Boolean =
+    private fun stampPng(file: File, millis: Long, zone: TimeZone): Boolean =
         runCatching {
                 RandomAccessFile(file, "rw").use { raf ->
                     val sig = ByteArray(8)
@@ -187,7 +189,10 @@ internal object MediaDateStamper {
                         pos += 12L + chunkLen
                     }
                     if (iendPos < 0L) return false
-                    val value = SimpleDateFormat(PNG_DATE_PATTERN, Locale.US).format(Date(millis))
+                    val value =
+                        SimpleDateFormat(PNG_DATE_PATTERN, Locale.US)
+                            .apply { timeZone = zone }
+                            .format(Date(millis))
                     val text = "Creation Time\u0000$value".toByteArray(Charsets.ISO_8859_1)
                     val type = "tEXt".toByteArray(Charsets.US_ASCII)
                     val crc =
@@ -223,13 +228,14 @@ internal object MediaDateStamper {
         }
     }
 
-    private fun formatExifDate(millis: Long): String =
-        SimpleDateFormat(EXIF_DATE_PATTERN, Locale.US)
-            .apply { timeZone = TimeZone.getDefault() }
-            .format(Date(millis))
+    private fun zoneOf(offsetMillis: Int?): TimeZone =
+        offsetMillis?.let { SimpleTimeZone(it, "GMT") } ?: TimeZone.getDefault()
 
-    private fun formatExifOffset(millis: Long): String {
-        val offsetMinutes = TimeZone.getDefault().getOffset(millis) / 60_000
+    private fun formatExifDate(millis: Long, zone: TimeZone): String =
+        SimpleDateFormat(EXIF_DATE_PATTERN, Locale.US).apply { timeZone = zone }.format(Date(millis))
+
+    private fun formatExifOffset(millis: Long, zone: TimeZone): String {
+        val offsetMinutes = zone.getOffset(millis) / 60_000
         val sign = if (offsetMinutes >= 0) "+" else "-"
         val abs = kotlin.math.abs(offsetMinutes)
         return String.format(Locale.US, "%s%02d:%02d", sign, abs / 60, abs % 60)

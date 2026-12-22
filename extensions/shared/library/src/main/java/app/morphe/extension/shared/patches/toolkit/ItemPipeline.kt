@@ -34,6 +34,7 @@ internal class ItemPipeline(
     private val link: DownloadLink,
 ) {
     private val resolvedDates = ConcurrentHashMap<String, MediaDate>()
+    private val resolvedOffsets = ConcurrentHashMap<String, Int>()
     private val resolvedOrigins = ConcurrentHashMap<String, LocalOrigin>()
 
     fun stage(
@@ -70,6 +71,14 @@ internal class ItemPipeline(
                 entry.sanitizedFilename,
                 localMtime,
             )
+            // Photos' stored taken time is wall-clock written as UTC; the real instant is needed.
+            val capture =
+                CaptureTimeReader.read(
+                    account?.dbPath,
+                    entry.item.dedupKey,
+                    entry.item.captureTimestamp,
+                )
+            capture.offsetMillis?.let { resolvedOffsets[stageFile.absolutePath] = it }
             val uploadMillis =
                 if (entry.item.captureTimestamp <= 0L && localMtime <= 0L) {
                     LocalMediaPath.resolveUploadTimestamp(account, entry.item.dedupKey)
@@ -78,7 +87,7 @@ internal class ItemPipeline(
                 }
             resolvedDates[stageFile.absolutePath] =
                 ItemPipelinePolicy.pickDate(
-                    captureMillis = entry.item.captureTimestamp,
+                    captureMillis = capture.utcMillis,
                     localMtimeMillis = localMtime,
                     uploadMillis = uploadMillis,
                     nowMillis = System.currentTimeMillis(),
@@ -130,6 +139,7 @@ internal class ItemPipeline(
                     nowMillis = System.currentTimeMillis(),
                 )
         val dateMillis = date.millisOrZero()
+        val zoneOffset = resolvedOffsets.remove(stageFile.absolutePath)
         val safeOffload = ledger.mode == ExportMode.SAFE_OFFLOAD
         // The bytes decide the type: the library's mime type is the cloud copy's, so a HEIC original
         // (a local copy of a storage-saver backup) arrived named .heic with image/jpeg and was
@@ -150,7 +160,7 @@ internal class ItemPipeline(
         // be dated with the moment it was downloaded. Stamping comes before tagging so the
         // re-upload key is computed from the final bytes.
         if (DateStampPolicy.shouldEmbed(date, staged, entry.item.quotaBytes, safeOffload)) {
-            val embedded = MediaDateStamper.stampIfMissing(stageFile, mime, dateMillis)
+            val embedded = MediaDateStamper.stampIfMissing(stageFile, mime, dateMillis, zoneOffset)
             Logger.printInfo { "Date for $name: ${date::class.simpleName}, embedded=$embedded" }
         }
         val tagged =

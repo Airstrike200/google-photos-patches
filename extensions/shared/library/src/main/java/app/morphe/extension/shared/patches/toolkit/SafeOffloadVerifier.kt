@@ -306,12 +306,33 @@ constructor(
         val verified = gateway.verifiedWithoutQuota(keys)
         val states = gateway.uploadStates(keys)
         snapshot.forEach { it.uploadChecked(states[it.reuploadKey()] ?: UploadState.UNCHECKED) }
+        logVerifyState(snapshot, states, verified)
         if (verified.isEmpty() && !deadlinePassed) {
             gateway.rescanFolder()
         }
         val stillWaiting = promoteConfirmed(snapshot, verified)
         topUpUploads()
         return stillWaiting
+    }
+
+    // Said once per change, so a long wait shows what it is waiting on without filling the log.
+    @Volatile private var lastVerifySummary = ""
+
+    private fun logVerifyState(
+        snapshot: List<Entry>,
+        states: Map<String, UploadState>,
+        verified: Set<String>,
+    ) {
+        val uploads =
+            snapshot
+                .groupingBy { states[it.reuploadKey()] ?: UploadState.UNCHECKED }
+                .eachCount()
+        val summary =
+            "waiting=${snapshot.size}, confirmed in cloud=${verified.size}, uploads=$uploads"
+        if (summary != lastVerifySummary) {
+            lastVerifySummary = summary
+            Logger.printInfo { "Verify pass: $summary" }
+        }
     }
 
     private fun shouldWaitAgain(
