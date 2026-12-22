@@ -1,6 +1,6 @@
 {
-  "created_at": "2026-12-20T22:43:50",
-  "description": "Google Photos patches v1.4.1: fixes the trash step, favourite/archive carry-over and HEIC copies in Safe Offload; every file keeps its original date; Google Photos only (Busuu and CIB Pay removed).",
+  "created_at": "2026-12-22T03:31:45",
+  "description": "Google Photos patches v1.4.1",
   "download_url": "https://github.com/Airstrike200/google-photos-patches/releases/download/v1.4.1/patches-1.4.1.mpp",
   "signature_download_url": "",
   "version": "1.4.1"
