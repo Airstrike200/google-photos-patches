@@ -8,6 +8,21 @@ object ExportSafety {
     private const val MAX_KEPT_EXTENSION_LENGTH = 12
     private const val FALLBACK_NAME = "photo.jpg"
     private const val FALLBACK_MIME = "image/jpeg"
+    private const val RIFF_HEAD = 12
+    private const val BOX_HEAD = 12
+    private val JPEG_MAGIC = byteArrayOf(-1, -40, -1)
+    private val PNG_MAGIC = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
+    private val GIF_MAGIC = "GIF8".toByteArray(Charsets.US_ASCII)
+    private val IMAGE_EXTENSIONS =
+        mapOf(
+            "image/jpeg" to listOf("jpg", "jpeg"),
+            "image/png" to listOf("png"),
+            "image/gif" to listOf("gif"),
+            "image/webp" to listOf("webp"),
+            "image/heic" to listOf("heic", "heif"),
+            "image/heif" to listOf("heif", "heic"),
+            "image/avif" to listOf("avif"),
+        )
     private val UNSAFE_NAME_CHARS = Regex("""[\p{Cntrl}/\\]""")
     private val LEADING_DOTS = Regex("""^\.+""")
 
@@ -72,6 +87,59 @@ object ExportSafety {
             else -> extensionMime ?: FALLBACK_MIME
         }
     }
+
+    /**
+     * The image format the first bytes of a file show, or null when they show none of the formats
+     * below (videos and RAW files included). The library records the mime type of the cloud copy,
+     * which is a JPEG for a HEIC that was backed up in storage saver quality, while the local
+     * original staged for export is still HEIC; only the bytes say which one a file really is.
+     */
+    @JvmStatic
+    fun sniffImageMime(head: ByteArray): String? =
+        when {
+            head.startsWith(JPEG_MAGIC) -> "image/jpeg"
+            head.startsWith(PNG_MAGIC) -> "image/png"
+            head.startsWith(GIF_MAGIC) -> "image/gif"
+            head.size >= RIFF_HEAD && head.ascii(0, 4) == "RIFF" && head.ascii(8, 4) == "WEBP" ->
+                "image/webp"
+            head.size >= BOX_HEAD && head.ascii(4, 4) == "ftyp" -> brandMime(head.ascii(8, 4))
+            else -> null
+        }
+
+    /**
+     * [filename] with the extension [mime] needs, or as it was when its extension already fits
+     * (jpg or jpeg for a JPEG, heic or heif for HEIC). A name MediaStore sees with an extension
+     * that disagrees with the mime type gets the mime type's extension appended: `.heic.jpg`.
+     */
+    @JvmStatic
+    fun nameForMime(filename: String, mime: String): String {
+        val allowed = IMAGE_EXTENSIONS[mime] ?: return filename
+        if (extensionOf(filename) in allowed) return filename
+        val dot = filename.lastIndexOf('.')
+        val base = if (dot > 0) filename.substring(0, dot) else filename
+        return base + "." + allowed.first()
+    }
+
+    private fun brandMime(brand: String): String? =
+        when (brand) {
+            "heic",
+            "heix",
+            "hevc",
+            "hevx",
+            "heim",
+            "heis" -> "image/heic"
+            "mif1",
+            "msf1" -> "image/heif"
+            "avif",
+            "avis" -> "image/avif"
+            else -> null
+        }
+
+    private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
+        size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
+
+    private fun ByteArray.ascii(offset: Int, length: Int): String =
+        String(this, offset, length, Charsets.ISO_8859_1)
 
     @JvmStatic
     fun isVideo(filename: String?, mimeType: String?, durationMs: Long): Boolean =

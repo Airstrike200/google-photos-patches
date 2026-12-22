@@ -40,6 +40,15 @@ Open it from **Morphe Settings → Storage**.
 
 Real Pixel 8/9 Pro users need to switch *Backup Storage Profile* to **Original device** temporarily for cloud Video Boost. *"Free up space"* percentage shows local `/data` usage, not cloud quota.
 
+## Version 1.4.1: fixes from the first device test
+
+Found on Photos 8.3.0.1032258758 (Android 15). Not yet re-tested on a device.
+
+- **Trash step and favourite/archive carry-over.** Both need Photos' "all features for move to trash" request. The patch looked for it by a class name (`pte`) from an older Photos build, which no longer exists, so every carry-over ended with "Photos could not load the copy" and no original was ever trashed. The patch now finds that class in the APK it patches, and keeps the old name only as a fallback. Albums were never affected.
+- **HEIC originals.** Photos reports the cloud copy's type (JPEG) for a HEIC original, so it was saved as `name.heic.jpg`. The copy's type and extension now come from the file's own bytes.
+- **Diagnostics.** The log now says which step failed when the trash request cannot be found, and lists the stored time columns of the first few exported items.
+- **Not fixed yet.** WhatsApp images (no embedded time zone) came back 2 hours late (Cairo's UTC offset). The new log lines show the stored values so the cause can be confirmed.
+
 ## Original dates are kept on re-uploaded copies
 
 Version 1.4.0 fixes copies coming back dated with the moment they were downloaded.
@@ -70,7 +79,7 @@ Based on kasimeka/morphe-patches v1.3.1, licensed GPLv3 with the Morphe section 
 
 - Google Photos only: the Busuu and CIB Pay patches and their sources were removed.
 - Original dates are kept on re-uploaded copies (above), with unit tests in `extensions/shared/library/src/test`.
-- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.0`, new release workflow, CI also runs the extension unit tests.
+- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.1`, new release workflow, CI also runs the extension unit tests.
 
 All other behaviour, including every option in the storage toolkit, is unchanged.
 
@@ -89,10 +98,10 @@ The patches file is written to `patches/build/libs/patches-<version>.mpp`. `scri
 ## Publishing a release
 
 1. Create `Airstrike200/google-photos-patches` on GitHub and push this repository to its default branch (`main`).
-2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.0`).
-3. `git tag v1.4.0 && git push origin v1.4.0`.
+2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.1`).
+3. `git tag v1.4.1 && git push origin v1.4.1`.
 
-The Release workflow builds and tests, attaches `patches-1.4.0.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.0 release that step creates, so they are only valid once it has run.
+The Release workflow builds and tests, attaches `patches-1.4.1.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.1 release that step creates, so they are only valid once it has run.
 
 ## Credits & License
 

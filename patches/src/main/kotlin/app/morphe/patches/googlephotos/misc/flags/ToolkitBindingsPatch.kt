@@ -6,9 +6,11 @@ import app.morphe.patches.googlephotos.misc.flags.settingsPatch
 import app.morphe.patches.shared.compat.AppCompatibilities
 import app.morphe.util.returnEarly
 import app.morphe.util.setExtensionIsPatchIncluded
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import java.lang.reflect.Modifier
@@ -203,6 +205,7 @@ val toolkitBindingsPatch = bytecodePatch(
 
         // 6. CoreMediaLoader & FeaturesRequest (anchored via MoveToTrashActionWrapper / RestoreActionTask -> zgu.f)
         var coreMediaLoaderDesc = ""
+        var featuresRequestDesc = ""
         val moveToTrashWrapper = allClasses["Lcom/google/android/apps/photos/trash/MoveToTrashActionWrapper;"]
         for (taskCd in listOfNotNull(moveToTrashWrapper, restoreTask)) {
             val mA = taskCd.methods.firstOrNull { it.name == "a" && it.parameters.size == 1 }
@@ -232,6 +235,7 @@ val toolkitBindingsPatch = bytecodePatch(
                         val featReqDesc = m.parameters[2].type
                         val featReqCd = allClasses[featReqDesc]
                         if (featReqCd != null && featReqCd.interfaces.contains("Landroid/os/Parcelable;")) {
+                            featuresRequestDesc = featReqDesc
                             bind("getFeaturesRequestClass", descriptorToClassName(featReqDesc))
                             break
                         }
@@ -254,6 +258,12 @@ val toolkitBindingsPatch = bytecodePatch(
 
         // 8. Trash Source Helper & MoveToTrashAction (bmpy.r)
         var sourceTypeDesc = ""
+        // Classes of the trash path, scanned in step 8b for the trash features request.
+        val trashScan = LinkedHashMap<String, ClassDef>()
+        fun scanLater(cd: ClassDef?) {
+            if (cd != null) trashScan.putIfAbsent(cd.type, cd)
+        }
+        scanLater(moveToTrashWrapper)
         if (moveToTrashWrapper != null) {
             val wInit = moveToTrashWrapper.methods.firstOrNull {
                 it.name == "<init>" && it.parameters.size >= 4 && it.parameters[0].type == "I"
@@ -270,6 +280,7 @@ val toolkitBindingsPatch = bytecodePatch(
             if (svcRef != null) {
                 val svcIfaceDesc = svcRef.definingClass
                 val svcImpl = allClasses.values.firstOrNull { it.interfaces.contains(svcIfaceDesc) }
+                scanLater(svcImpl)
                 val implMethod = svcImpl?.methods?.firstOrNull { it.name == svcRef.name }
                 val trashActionRef = implMethod?.methodRefs()?.firstOrNull { ref ->
                     ref.parameterTypes.size == 6 &&
@@ -278,6 +289,7 @@ val toolkitBindingsPatch = bytecodePatch(
                         (sourceTypeDesc.isEmpty() || ref.parameterTypes[5].toString() == sourceTypeDesc)
                 }
                 if (trashActionRef != null) {
+                    scanLater(allClasses[trashActionRef.definingClass])
                     bind("getMoveToTrashActionClass", descriptorToClassName(trashActionRef.definingClass))
                     bind("getMoveToTrashActionMethod", trashActionRef.name)
                 }
@@ -296,6 +308,40 @@ val toolkitBindingsPatch = bytecodePatch(
                 bind("getMoveToTrashSourceHelperClass", descriptorToClassName(srcRef.definingClass))
                 bind("getMoveToTrashSourceHelperMethod", srcRef.name)
             }
+        }
+
+        scanLater(restoreTask)
+
+        // 8b. The trash features request: the static field of a Photos class (`AllMoveToTrash`) that
+        // the trash path reads, typed as the loader's features request. Its class name changes with
+        // every Photos build, so a fixed name goes stale; the runtime tries these in order.
+        if (featuresRequestDesc.isNotEmpty()) {
+            val providers = LinkedHashSet<String>()
+            fun scan(cd: ClassDef) {
+                for (m in cd.methods) {
+                    val instructions = m.implementation?.instructions ?: continue
+                    for (insn in instructions) {
+                        if (insn.opcode != Opcode.SGET_OBJECT) continue
+                        val field = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                            ?: continue
+                        if (field.type == featuresRequestDesc &&
+                            field.definingClass != featuresRequestDesc
+                        ) {
+                            providers.add("${descriptorToClassName(field.definingClass)}:${field.name}")
+                        }
+                    }
+                }
+            }
+            trashScan.values.toList().forEach(::scan)
+            // Anything else in Photos' trash package comes after the classes on the trash path.
+            allClasses.values
+                .filter {
+                    it.type.startsWith("Lcom/google/android/apps/photos/trash/") &&
+                        it.type !in trashScan
+                }
+                .forEach(::scan)
+            logger.info("ToolkitBindingsPatch: trash features providers: $providers")
+            bind("getTrashFeaturesProviders", providers.joinToString(","))
         }
 
         // 9. Archive service (from ArchiveTask.a) and undo action, to archive an offloaded copy

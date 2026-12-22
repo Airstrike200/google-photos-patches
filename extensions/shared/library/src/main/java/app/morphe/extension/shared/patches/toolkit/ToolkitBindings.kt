@@ -23,6 +23,12 @@ object ToolkitBindings {
 
     @JvmStatic fun getFeaturesRequestClass(): String = ""
 
+    /**
+     * The classes that hold a ready-made features request in a static field, found in Photos' trash
+     * code: `class:field` pairs, most likely first, joined by commas.
+     */
+    @JvmStatic fun getTrashFeaturesProviders(): String = ""
+
     @JvmStatic fun getKeysCollectionClass(): String = ""
 
     @JvmStatic fun getKeysCollectionMethod(): String = ""
@@ -73,6 +79,27 @@ object ToolkitBindings {
     @JvmStatic
     fun candidates(bound: String?, fallbacks: List<String?>): List<String> =
         (listOf(bound) + fallbacks).mapNotNull { it?.ifEmpty { null } }.distinct()
+
+    /**
+     * The `(class, field)` pairs of a bound `class:field,class:field` list, in order, then the
+     * fallbacks. Blank or malformed entries and repeats are dropped.
+     */
+    @JvmStatic
+    fun providerCandidates(
+        bound: String,
+        fallbacks: List<Pair<String, String>>,
+    ): List<Pair<String, String>> {
+        val parsed =
+            bound.split(',').mapNotNull { entry ->
+                val parts = entry.trim().split(':')
+                if (parts.size == 2 && parts[0].isNotEmpty() && parts[1].isNotEmpty()) {
+                    parts[0] to parts[1]
+                } else {
+                    null
+                }
+            }
+        return (parsed + fallbacks).distinct()
+    }
 
     /** The bound `(class, member)` pair first when both halves are bound, then the fallbacks. */
     @JvmStatic

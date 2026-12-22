@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.MediaStore
 import app.morphe.extension.shared.Logger
+import app.morphe.extension.shared.requests.ExportSafety
 import app.morphe.extension.shared.requests.MediaExport
 import app.morphe.extension.shared.requests.TrustedGoogleMedia
 import java.io.ByteArrayOutputStream
@@ -63,6 +64,12 @@ internal class ItemPipeline(
                 }
             }
         if (copied) {
+            DateDiagnostics.log(
+                account?.dbPath,
+                entry.item.dedupKey,
+                entry.sanitizedFilename,
+                localMtime,
+            )
             val uploadMillis =
                 if (entry.item.captureTimestamp <= 0L && localMtime <= 0L) {
                     LocalMediaPath.resolveUploadTimestamp(account, entry.item.dedupKey)
@@ -124,16 +131,27 @@ internal class ItemPipeline(
                 )
         val dateMillis = date.millisOrZero()
         val safeOffload = ledger.mode == ExportMode.SAFE_OFFLOAD
+        // The bytes decide the type: the library's mime type is the cloud copy's, so a HEIC original
+        // (a local copy of a storage-saver backup) arrived named .heic with image/jpeg and was
+        // saved as `.heic.jpg`, which Photos never took up as a copy.
+        val sniffed = ExportSafety.sniffImageMime(readHead(stageFile))
+        val mime = sniffed ?: entry.resolvedMime
+        val name =
+            sniffed?.let { ExportSafety.nameForMime(entry.sanitizedFilename, it) }
+                ?: entry.sanitizedFilename
+        if (name != entry.sanitizedFilename || mime != entry.resolvedMime) {
+            Logger.printInfo {
+                "Type for ${entry.sanitizedFilename}: library says ${entry.resolvedMime}, bytes " +
+                    "are $mime; saved as $name"
+            }
+        }
         // Photos' own date is written in too, not only fallbacks: an original whose date came from
         // its modified time or filename downloads with no embedded date, and the re-upload would
         // be dated with the moment it was downloaded. Stamping comes before tagging so the
         // re-upload key is computed from the final bytes.
         if (DateStampPolicy.shouldEmbed(date, staged, entry.item.quotaBytes, safeOffload)) {
-            val mime = entry.resolvedMime
             val embedded = MediaDateStamper.stampIfMissing(stageFile, mime, dateMillis)
-            Logger.printInfo {
-                "Date for ${entry.sanitizedFilename}: ${date::class.simpleName}, embedded=$embedded"
-            }
+            Logger.printInfo { "Date for $name: ${date::class.simpleName}, embedded=$embedded" }
         }
         val tagged =
             !ItemPipelinePolicy.needsDedupTag(entry.item.quotaBytes) ||
@@ -145,13 +163,7 @@ internal class ItemPipeline(
         val committedBytes = stageFile.length()
         val reuploadKey = if (safeOffload) reuploadKeyOf(stageFile) else null
         val saved =
-            MediaExport.publish(
-                context,
-                stageFile,
-                entry.sanitizedFilename,
-                entry.resolvedMime,
-                dateMillis,
-            )
+            MediaExport.publish(context, stageFile, name, mime, dateMillis)
         stageFile.delete()
         val published =
             when {
@@ -163,6 +175,16 @@ internal class ItemPipeline(
         entry.published(published, committedBytes, saved, origin)
         return committedBytes
     }
+
+    // The first bytes of the staged copy: enough to tell its image format.
+    private fun readHead(file: File): ByteArray =
+        runCatching {
+                file.inputStream().use { input ->
+                    val head = ByteArray(HEAD_BYTES)
+                    head.copyOf(maxOf(0, input.read(head)))
+                }
+            }
+            .getOrDefault(ByteArray(0))
 
     private fun rememberOrigin(stageFile: File, rawLocation: String?) {
         val key = stageFile.absolutePath
@@ -321,6 +343,7 @@ internal class ItemPipeline(
     companion object {
         const val STAMP_PREFIX = "morphe-safe-offload source="
         private const val COPY_BUFFER_BYTES = 256 * 1024
+        private const val HEAD_BYTES = 16
         private const val THUMBNAIL_QUALITY = 95
     }
 }

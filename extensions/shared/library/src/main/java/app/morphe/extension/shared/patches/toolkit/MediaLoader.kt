@@ -189,6 +189,14 @@ internal object MediaLoader {
                         }
                 }
         if (loader == null) {
+            Logger.printInfo {
+                "Core media loader: none of ${
+                    ToolkitBindings.candidates(
+                        ToolkitBindings.getCoreMediaLoaderClass(),
+                        ToolkitMappings.CORE_MEDIA_LOADER_CLASSES,
+                    )
+                } has the expected loader methods"
+            }
             return null
         }
         // The type of the loader's features parameter, which has a static default instance `a`.
@@ -212,12 +220,48 @@ internal object MediaLoader {
     }
 
     private fun resolveTrashFeatures(): Any? {
-        val type = core?.featuresType ?: return null
-        return ToolkitMappings.TRASH_PROVIDER_CLASSES.firstNotNullOfOrNull { name ->
-            ReflectionCache.findClassOrNull(name)
-                ?.let { runCatching { it.getField("a").get(null) }.getOrNull() }
-                ?.takeIf(type::isInstance)
-                ?.also { Logger.printInfo { "Resolved trash features request via: $name" } }
+        val loader = core
+        if (loader == null) {
+            Logger.printInfo { "Trash features: the core media loader was not found" }
+            return null
+        }
+        val type = loader.featuresType
+        if (type == null) {
+            Logger.printInfo {
+                "Trash features: the core loader ${loader.loader.name} was found, but not its " +
+                    "features request type"
+            }
+            return null
+        }
+        val providers =
+            ToolkitBindings.providerCandidates(
+                ToolkitBindings.getTrashFeaturesProviders(),
+                ToolkitMappings.TRASH_PROVIDER_CLASSES.map { it to "a" },
+            )
+        return providers.firstNotNullOfOrNull { (name, field) ->
+            val provider = ReflectionCache.findClassOrNull(name)
+            if (provider == null) {
+                Logger.printInfo { "Trash features: class $name does not exist" }
+                return@firstNotNullOfOrNull null
+            }
+            val instance = runCatching { provider.getField(field).get(null) }.getOrNull()
+            when {
+                instance == null -> {
+                    Logger.printInfo { "Trash features: $name has no static field '$field'" }
+                    null
+                }
+                !type.isInstance(instance) -> {
+                    Logger.printInfo {
+                        "Trash features: $name.$field is ${instance.javaClass.name}, not a " +
+                            type.name
+                    }
+                    null
+                }
+                else ->
+                    instance.also {
+                        Logger.printInfo { "Resolved trash features request via: $name.$field" }
+                    }
+            }
         }
     }
 
