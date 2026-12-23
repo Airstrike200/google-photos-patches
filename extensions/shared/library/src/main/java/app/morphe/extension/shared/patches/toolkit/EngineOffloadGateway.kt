@@ -46,6 +46,57 @@ internal class EngineOffloadGateway(
             entry.isVideo,
         )
 
+    override fun trashLocalOriginal(entry: Entry) {
+        val origin = entry.origin as? LocalOrigin.LocalFolder
+        val location = origin?.originalLocation
+        val enabled = OffloadPrefs(context).trashLocalOriginals()
+        val copyAt = (entry.target().file as? CopyFile.At)?.path
+        val decision =
+            LocalOriginalTrashPolicy.decide(
+                enabled = enabled,
+                originalLocation = location,
+                expectedBytes = origin?.originalBytes ?: 0L,
+                copyOnDevice = copyAt != null && File(copyAt).exists(),
+                currentBytes =
+                    location
+                        ?.takeIf { enabled }
+                        ?.let { LocalOriginalTrash.currentBytes(context, it) },
+            )
+        val name = entry.sanitizedFilename
+        when {
+            decision == LocalOriginalTrashPolicy.Decision.OFF -> Unit
+            decision != LocalOriginalTrashPolicy.Decision.TRASH ->
+                Logger.printInfo { "Local original of $name kept: ${decision.reason}" }
+            location != null -> {
+                val outcome = LocalOriginalTrash.trash(context, location)
+                Logger.printInfo { "Local original of $name ($location): $outcome" }
+            }
+        }
+    }
+
+    override fun localOriginalSummary(entries: List<Entry>): String {
+        val located =
+            entries.mapNotNull { entry ->
+                (entry.origin as? LocalOrigin.LocalFolder)?.originalLocation?.let { entry to it }
+            }
+        if (located.isEmpty()) {
+            return ""
+        }
+        val standing =
+            located.map { (entry, location) ->
+                entry to LocalOriginalTrash.standing(context, location)
+            }
+        fun names(which: LocalOriginalTrash.Standing): String {
+            val named = standing.filter { it.second == which }.map { it.first.sanitizedFilename }
+            val more = if (named.size > LOGGED_NAMES) ", +${named.size - LOGGED_NAMES} more" else ""
+            return named.take(LOGGED_NAMES).joinToString(prefix = "[", postfix = "$more]")
+        }
+        val onDevice = standing.count { it.second == LocalOriginalTrash.Standing.ON_DEVICE }
+        return "Local originals: $onDevice of ${standing.size} still on the phone, " +
+            "in Android's trash ${names(LocalOriginalTrash.Standing.IN_ANDROID_TRASH)}, " +
+            "gone ${names(LocalOriginalTrash.Standing.GONE)}"
+    }
+
     // Reflection into Photos' own classes can fail in any way, and a failed batch is simply
     // retried.
     @Suppress("TooGenericExceptionCaught")
@@ -139,5 +190,9 @@ internal class EngineOffloadGateway(
 
     override fun cancelRecheck() {
         SafeOffloadJobService.cancel(context)
+    }
+
+    private companion object {
+        const val LOGGED_NAMES = 8
     }
 }

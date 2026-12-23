@@ -1,9 +1,14 @@
 package app.morphe.extension.shared.patches.toolkit
 
+import android.annotation.TargetApi
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -101,6 +106,9 @@ internal class ToolkitScreen(
             }
         )
 
+        page.add(rows.header("Local originals"))
+        page.add(rows.card { addView(trashLocalRow()) })
+
         page.add(rows.header("Selection"))
         page.add(
             rows.card {
@@ -149,6 +157,44 @@ internal class ToolkitScreen(
             }
         }
     }
+
+    private fun trashLocalRow(): View {
+        val prefs = OffloadPrefs(activity)
+        return rows.switchRow(
+            "Trash local originals",
+            "After a copy is confirmed in the cloud, move the local file it was made from to " +
+                "Android's trash (kept about 30 days). Needs Media management access.",
+            prefs.trashLocalOriginals(),
+        ) { checked ->
+            prefs.setTrashLocalOriginals(checked)
+            if (checked && !LocalOriginalTrash.canManage(activity)) {
+                askForMediaManagement()
+            }
+        }
+    }
+
+    // Android lets an app trash files it did not create only with this special access; it is
+    // granted on a system page the user opens from here.
+    private fun askForMediaManagement() {
+        val opened = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && openMediaManagement()
+        toast(
+            if (opened) {
+                "Allow Photos under Media management apps, then come back"
+            } else {
+                "Turn on Media management for Photos in the phone's Settings → Apps → Special access"
+            }
+        )
+    }
+
+    @TargetApi(Build.VERSION_CODES.S)
+    private fun openMediaManagement(): Boolean =
+        runCatching {
+                activity.startActivity(
+                    Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA)
+                        .setData(Uri.parse("package:${activity.packageName}"))
+                )
+            }
+            .isSuccess
 
     private fun pickSource() {
         picker.pick("Which photos", source) { picked ->

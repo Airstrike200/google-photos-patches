@@ -40,6 +40,18 @@ Open it from **Morphe Settings → Storage**.
 
 Real Pixel 8/9 Pro users need to switch *Backup Storage Profile* to **Original device** temporarily for cloud Video Boost. *"Free up space"* percentage shows local `/data` usage, not cloud quota.
 
+## Version 1.4.3: trash local originals (optional)
+
+Found on the third device test (Photos 8.3.0.1032258758, Android 15): the 1.4.2 run worked end to end (trash step, favourite/album carry-over, dates, HEIC names), but the local original files stayed on the phone next to the restored copies, and three of eight were moved to Android's trash by something other than the patch about five minutes after the cloud originals were trashed (most likely Photos syncing the cloud trash).
+
+- **New switch, off by default: "Trash local originals"** on the Free up Google storage page. After a copy is confirmed in the cloud with no storage charged and its cloud original is in Photos' trash, the local file the copy was made from goes to **Android's trash** (kept about 30 days, restorable from the gallery). Nothing is deleted outright.
+- It only touches a file the copy was actually made from. An item that had to be downloaded (no usable local file) has no local original recorded and is never touched. The file is left alone if its size changed since it was copied, or if the copy itself is no longer on the phone. The copy stays in the original folder.
+- Android lets an app trash files it did not create only with **Media management** access. Turning the switch on opens that system page for Photos; without it the log says so and nothing is touched.
+- New log lines (search `Local original`): one per item with the outcome (`Trashed`, `AlreadyTrashed`, `NeedsPermission`, `Failed(...)`, or why it was kept), and `Local originals: N of M still on the phone, in Android's trash [...], gone [...]` whenever that picture changes, so a local file that Photos or the user trashes later shows up with a time.
+- The Folder source works on the files in place (it stamps and re-uploads them), so this switch does not apply to it.
+
+Not verified on a device yet: whether Android accepts the trash without a prompt once Media management is allowed for Photos.
+
 ## Version 1.4.2: two-hour date shift
 
 Found on the second device test. Photos stores an item's `capture_timestamp` as wall-clock time written as if it were UTC; the real instant is `utc_timestamp`, and `timezone_offset` is the difference. On a device in Cairo every logged item had `capture = utc + 7,200,000 ms`. The toolkit used the stored value as UTC, so a copy without an embedded date (a WhatsApp image) was stamped and dated 2 hours late (2:45 AM became 4:45 AM).
@@ -89,7 +101,7 @@ Based on kasimeka/morphe-patches v1.3.1, licensed GPLv3 with the Morphe section 
 
 - Google Photos only: the Busuu and CIB Pay patches and their sources were removed.
 - Original dates are kept on re-uploaded copies (above), with unit tests in `extensions/shared/library/src/test`.
-- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.2`, new release workflow, CI also runs the extension unit tests.
+- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.3`, new release workflow, CI also runs the extension unit tests.
 
 All other behaviour, including every option in the storage toolkit, is unchanged.
 
@@ -108,10 +120,10 @@ The patches file is written to `patches/build/libs/patches-<version>.mpp`. `scri
 ## Publishing a release
 
 1. Create `Airstrike200/google-photos-patches` on GitHub and push this repository to its default branch (`main`).
-2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.2`).
-3. `git tag v1.4.2 && git push origin v1.4.2`.
+2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.3`).
+3. `git tag v1.4.3 && git push origin v1.4.3`.
 
-The Release workflow builds and tests, attaches `patches-1.4.2.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.2 release that step creates, so they are only valid once it has run.
+The Release workflow builds and tests, attaches `patches-1.4.3.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.3 release that step creates, so they are only valid once it has run.
 
 ## Credits & License
 

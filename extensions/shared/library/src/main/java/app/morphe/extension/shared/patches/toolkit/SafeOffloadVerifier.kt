@@ -6,6 +6,7 @@ import app.morphe.extension.shared.patches.toolkit.ItemStateMachine.Kind
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /** The trash half of what Safe Offload needs from Photos. */
 internal interface TrashGateway {
@@ -29,6 +30,15 @@ internal interface TrashGateway {
      * export; returns the new file when moved, or null to keep it in the export directory.
      */
     fun restoreToLocalFolder(entry: Entry): File? = null
+
+    /**
+     * Once [entry]'s cloud original is confirmed trashed, moves the local file its copy was made
+     * from to Android's trash, when the user asked for that and it is safe to; logs what it did.
+     */
+    fun trashLocalOriginal(entry: Entry) = Unit
+
+    /** Where the local originals of [entries] stand, as one line for the log; empty when none. */
+    fun localOriginalSummary(entries: List<Entry>): String = ""
 }
 
 /**
@@ -90,6 +100,7 @@ constructor(
     private val recheckStartedAtMs = AtomicLong(0L)
     private val topUpRunning = AtomicBoolean()
     private val topUpAgain = AtomicBoolean()
+    private val lastLocalSummary = AtomicReference("")
 
     fun waitingCount(): Int = synchronized(lock) { waiting.size }
 
@@ -213,6 +224,16 @@ constructor(
         requeue(active)
         if (active.isNotEmpty() || copyDeleted > 0) {
             gateway.ledgerChanged()
+        }
+        logLocalOriginals(trashed)
+    }
+
+    // One line per change, so a local original that Photos or the user moved to Android's trash
+    // later shows up with the time it was first seen.
+    private fun logLocalOriginals(entries: List<Entry>) {
+        val summary = gateway.localOriginalSummary(entries)
+        if (summary.isNotEmpty() && summary != lastLocalSummary.getAndSet(summary)) {
+            Logger.printInfo { summary }
         }
     }
 
@@ -439,6 +460,9 @@ constructor(
         }
         missing.forEach(Entry::trashUnconfirmed)
         requeue(missing)
+        // Only an original Photos' database shows trashed has its local file touched.
+        taken.filterNot(missing::contains).forEach(gateway::trashLocalOriginal)
+        logLocalOriginals(taken)
         return refused.isEmpty() && missing.isEmpty()
     }
 

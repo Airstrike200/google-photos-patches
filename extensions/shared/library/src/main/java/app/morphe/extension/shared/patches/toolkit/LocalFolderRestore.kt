@@ -13,32 +13,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 
-/** Where an item lived on this device before export. */
-internal sealed interface LocalOrigin {
-    /** No local copy existed before export; keep exported copies in the export folder. */
-    data object CloudOnly : LocalOrigin
-
-    /** A local copy lived in [dirPath] (normalized, never inside the export folder). */
-    @ConsistentCopyVisibility
-    data class LocalFolder private constructor(val dirPath: String) : LocalOrigin {
-        companion object {
-            fun parse(rawDir: String?): LocalFolder? {
-                val normalized =
-                    rawDir?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: return null
-                return if (ItemPipelinePolicy.isExportOutputPath("$normalized/")) {
-                    null
-                } else {
-                    LocalFolder(normalized)
-                }
-            }
-        }
-    }
-
-    companion object {
-        fun fromRaw(rawDir: String?): LocalOrigin = LocalFolder.parse(rawDir) ?: CloudOnly
-    }
-}
-
 /** A parsed local source reference: either a filesystem path or a MediaStore content URI. */
 internal sealed interface LocalSource {
     data class FilePath(val path: String) : LocalSource

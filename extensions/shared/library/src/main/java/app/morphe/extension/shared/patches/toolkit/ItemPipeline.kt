@@ -37,16 +37,22 @@ internal class ItemPipeline(
     private val resolvedOffsets = ConcurrentHashMap<String, Int>()
     private val resolvedOrigins = ConcurrentHashMap<String, LocalOrigin>()
 
+    // The local file a stage file was copied from, with its size then. A download leaves nothing
+    // here, so only a copy made from a local file ever has a local original to trash.
+    private val copiedFrom = ConcurrentHashMap<String, Pair<String, Long>>()
+
     fun stage(
         entry: ExportSessionLedger.Entry,
         stageFile: File,
         account: StorageScanner.AccountInfo?,
     ): StageResult {
         var localMtime = 0L
+        copiedFrom.remove(stageFile.absolutePath)
         val copied =
             if (stageFromDevice(entry, stageFile)) {
                 val devicePath = ItemPipelinePolicy.localPath(entry.item.remoteUrl)
                 rememberOrigin(stageFile, devicePath)
+                devicePath?.let { copiedFrom[stageFile.absolutePath] = it to File(it).length() }
                 localMtime = devicePath?.let(::File)?.lastModified() ?: 0L
                 true
             } else {
@@ -181,7 +187,14 @@ internal class ItemPipeline(
                 !tagged -> PublishedCopy.Untagged
                 else -> PublishedCopy.Original(reuploadKey)
             }
-        val origin = resolvedOrigins.remove(stageFile.absolutePath) ?: LocalOrigin.CloudOnly
+        val folder = resolvedOrigins.remove(stageFile.absolutePath) ?: LocalOrigin.CloudOnly
+        val from = copiedFrom.remove(stageFile.absolutePath)
+        val origin =
+            if (from != null && published is PublishedCopy.Original) {
+                folder.withOriginal(from.first, from.second)
+            } else {
+                folder
+            }
         entry.published(published, committedBytes, saved, origin)
         return committedBytes
     }
@@ -249,6 +262,7 @@ internal class ItemPipeline(
             }
             val input = openLocalStream(match.location) ?: continue
             if (copyToStage(input, stageFile, entry)) {
+                copiedFrom[stageFile.absolutePath] = match.location to size
                 val stagedBytes = stageFile.length()
                 entry.sizeKnown(stagedBytes)
                 Logger.printInfo {
