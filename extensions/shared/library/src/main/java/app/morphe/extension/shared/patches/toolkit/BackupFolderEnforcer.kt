@@ -90,11 +90,15 @@ internal object BackupFolderEnforcer {
         return states
     }
 
-    /** The cloud originals, still charging quota, of the given dedup keys, keyed by dedup key. */
+    /**
+     * The cloud originals, still charging quota, of the given dedup keys, keyed by dedup key. A
+     * [filenames] entry names its item (the row has no name worth showing in the queue).
+     */
     @JvmStatic
     fun cloudOriginals(
         account: StorageScanner.AccountInfo,
         keys: Collection<String>,
+        filenames: Map<String, String> = emptyMap(),
     ): Map<String, StorageScanner.MediaItem> {
         val found = HashMap<String, StorageScanner.MediaItem>()
         read(account, "cloud originals") { db ->
@@ -111,7 +115,7 @@ internal object BackupFolderEnforcer {
                                 StorageScanner.MediaItem(
                                     key,
                                     c.getString(0),
-                                    "",
+                                    filenames[key].orEmpty(),
                                     0L,
                                     0L,
                                     0L,

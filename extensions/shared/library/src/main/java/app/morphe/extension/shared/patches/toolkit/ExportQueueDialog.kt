@@ -61,6 +61,7 @@ private const val ERROR_FALLBACK = 0xFFB3261E.toInt()
 private data class QueueView(
     val screen: QueueScreen,
     val items: List<ExportSessionLedger.EntrySnapshot>,
+    val totalCount: Int,
 )
 
 /**
@@ -99,6 +100,10 @@ private class QueuePage(private val activity: Activity, prompt: QueuePrompt) {
                 ?: ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal))
             .apply { max = PROGRESS_MAX }
     private val showRow = rows.row("Show", Pill.ALL.label, ::pickFilter)
+    private val clearRow =
+        rows.row("Clear queue", "Remove finished items, or everything", ::askClear).apply {
+            view.visibility = View.GONE
+        }
     private val retryButton = button("Retry failed", NativeWidgets.ButtonStyle.TONAL)
     private val pauseButton = button("Pause", NativeWidgets.ButtonStyle.FILLED)
     private val resumeButton = button("Resume", NativeWidgets.ButtonStyle.FILLED)
@@ -148,6 +153,7 @@ private class QueuePage(private val activity: Activity, prompt: QueuePrompt) {
                     },
                 )
                 addView(showRow.view)
+                addView(clearRow.view)
                 addView(list, LinearLayout.LayoutParams(MATCH, 0, 1f))
                 addView(footer)
             }
@@ -198,9 +204,11 @@ private class QueuePage(private val activity: Activity, prompt: QueuePrompt) {
             }
             is Source.Ready -> {
                 val chosen = selected
+                val snap = current.engine.snapshot
                 QueueView(
-                    QueueScreen.forSession(current.engine.snapshot, chosen),
+                    QueueScreen.forSession(snap, chosen),
                     QueueFilter.select(current.engine.ledger.getSnapshots(), chosen),
+                    snap.totalCount,
                 )
             }
         }
@@ -258,6 +266,46 @@ private class QueuePage(private val activity: Activity, prompt: QueuePrompt) {
         refreshSoon()
     }
 
+    private fun askClear() {
+        Dialogs.builder(activity)
+            .setTitle("Clear the queue")
+            .setItems(arrayOf("Clear finished items", "Clear everything")) { _, which ->
+                if (which == 0) {
+                    runClear(everything = false)
+                } else {
+                    confirmClearEverything()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun confirmClearEverything() {
+        Dialogs.builder(activity)
+            .setTitle("Clear everything?")
+            .setMessage(
+                "The run stops and every item leaves the queue. Items still waiting for their " +
+                    "upload or trash are no longer watched, so their originals stay in Photos " +
+                    "and are not trashed. Copies already saved stay on this device and in your " +
+                    "library."
+            )
+            .setNegativeButton("Keep queue", null)
+            .setPositiveButton("Clear everything") { _, _ -> runClear(everything = true) }
+            .show()
+    }
+
+    private fun runClear(everything: Boolean) {
+        withEngine { engine ->
+            background.post {
+                val removed = engine.clearQueue(everything)
+                main.post {
+                    Toast.makeText(activity, "Cleared $removed item(s)", Toast.LENGTH_SHORT).show()
+                }
+                refreshSoon()
+            }
+        }
+    }
+
     private fun confirmCancel() {
         Dialogs.builder(activity)
             .setTitle("Cancel the queue?")
@@ -282,6 +330,7 @@ private class QueuePage(private val activity: Activity, prompt: QueuePrompt) {
         displayed.clear()
         displayed.addAll(view.items)
         adapter.notifyDataSetChanged()
+        clearRow.view.visibility = visible(view.totalCount > 0)
         renderFooter(screen.footer)
         askPrompt(screen.footer)
     }

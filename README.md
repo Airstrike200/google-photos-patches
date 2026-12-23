@@ -40,6 +40,15 @@ Open it from **Morphe Settings → Storage**.
 
 Real Pixel 8/9 Pro users need to switch *Backup Storage Profile* to **Original device** temporarily for cloud Video Boost. *"Free up space"* percentage shows local `/data` usage, not cloud quota.
 
+## Version 1.4.4: clear the queue, clearer confirmations, Folder source fixes
+
+Found while testing 1.4.3 with the Folder source on a 13-file folder (Photos 8.3.0.1032258758, Android 15). Not yet tested on a device.
+
+- **Clear queue.** The Export queue page has a new "Clear queue" row. *Clear finished items* removes items that have nothing left to do (original trashed, original or copy gone, copy kept because the original could not be carried over). *Clear everything* stops the run and empties the queue, after a confirmation: items still waiting for their upload or trash are no longer watched, so their originals are not trashed. Copies already saved are never touched.
+- **Confirmations follow the switch.** The Safe Offload confirmation now has a line 6 that says whether local files are left alone, moved to Android's trash once their copy is confirmed, or (switch on, Media management not allowed) left alone because access is missing. The Folder confirmation names the *cloud* original as the one that goes to the Photos trash, and says "Trash local originals" does not apply there, because the Folder source changes files in place and has no separate local original.
+- **Folder source names.** Its rows were all called `photo_0.jpg`; they now use the file's own name.
+- **Folder source logging.** It logged nothing. It now logs how many files were found, how many have a cloud original using storage, each file it skips and why, and each file it queues. Search `Folder offload`.
+
 ## Version 1.4.3: trash local originals (optional)
 
 Found on the third device test (Photos 8.3.0.1032258758, Android 15): the 1.4.2 run worked end to end (trash step, favourite/album carry-over, dates, HEIC names), but the local original files stayed on the phone next to the restored copies, and three of eight were moved to Android's trash by something other than the patch about five minutes after the cloud originals were trashed (most likely Photos syncing the cloud trash).
@@ -101,7 +110,7 @@ Based on kasimeka/morphe-patches v1.3.1, licensed GPLv3 with the Morphe section 
 
 - Google Photos only: the Busuu and CIB Pay patches and their sources were removed.
 - Original dates are kept on re-uploaded copies (above), with unit tests in `extensions/shared/library/src/test`.
-- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.3`, new release workflow, CI also runs the extension unit tests.
+- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.4`, new release workflow, CI also runs the extension unit tests.
 
 All other behaviour, including every option in the storage toolkit, is unchanged.
 
@@ -120,10 +129,10 @@ The patches file is written to `patches/build/libs/patches-<version>.mpp`. `scri
 ## Publishing a release
 
 1. Create `Airstrike200/google-photos-patches` on GitHub and push this repository to its default branch (`main`).
-2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.3`).
-3. `git tag v1.4.3 && git push origin v1.4.3`.
+2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.4`).
+3. `git tag v1.4.4 && git push origin v1.4.4`.
 
-The Release workflow builds and tests, attaches `patches-1.4.3.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.3 release that step creates, so they are only valid once it has run.
+The Release workflow builds and tests, attaches `patches-1.4.4.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.4 release that step creates, so they are only valid once it has run.
 
 ## Credits & License
 

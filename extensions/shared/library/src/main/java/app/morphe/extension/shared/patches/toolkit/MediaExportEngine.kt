@@ -213,6 +213,41 @@ internal class MediaExportEngine private constructor(context: Context) {
         notifyProgress()
     }
 
+    /**
+     * Takes items out of the queue. Finished ones only (their original is trashed, or the item
+     * ended with nothing left to do), or every item after stopping the run; items still waiting
+     * for their trash are then no longer watched, so their originals stay where they are. Copies
+     * already saved are never touched. Returns how many items went.
+     */
+    fun clearQueue(everything: Boolean): Int {
+        val removed =
+            synchronized(controlLock) {
+                if (everything) {
+                    stopCurrentRunSync()
+                    verifier.forget()
+                }
+                val copyMode = ledger.mode == ExportMode.COPY
+                val count =
+                    ledger.removeEntries { entry ->
+                        everything || QueueClearing.isFinished(entry.kind(), copyMode)
+                    }
+                if (everything) {
+                    ledger.phase = SessionPhase.Idle
+                    clearStop()
+                }
+                ledger.sweepUnusedStageFiles()
+                ledger.save(true)
+                count
+            }
+        Logger.printInfo {
+            "Queue cleared: $removed items removed " +
+                if (everything) "(everything)" else "(finished only)"
+        }
+        queue.wake()
+        notifyProgress()
+        return removed
+    }
+
     private fun cancelSession() {
         // Items keep their states: saved copies stay, and nothing waiting for the trash is sent.
         synchronized(controlLock) {

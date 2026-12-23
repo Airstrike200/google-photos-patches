@@ -399,6 +399,18 @@ internal class ExportSessionLedger(context: Context) {
 
     fun getAllEntriesCopy(): List<Entry> = synchronized(lock) { ArrayList(entries) }
 
+    /** Takes the entries [remove] picks out of the queue, and returns how many went. */
+    fun removeEntries(remove: (Entry) -> Boolean): Int =
+        synchronized(lock) {
+            val gone = entries.filter(remove)
+            if (gone.isNotEmpty()) {
+                entries.removeAll(gone.toSet())
+                gone.forEach { entryMap.remove(it.itemKey) }
+                dirty = true
+            }
+            gone.size
+        }
+
     fun getPublishedItemKeys(): Set<String> =
         synchronized(lock) {
             entries

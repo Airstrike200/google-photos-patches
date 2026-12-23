@@ -1,6 +1,7 @@
 package app.morphe.extension.shared.patches.toolkit
 
 import android.content.Context
+import app.morphe.extension.shared.Logger
 import java.io.File
 import java.io.IOException
 
@@ -26,7 +27,22 @@ internal class FolderOffload(
         check(!busy()) { "Finish the current export before offloading a folder" }
         val files = folder.listFiles() ?: throw IOException("Not a readable folder: $folder")
         val byKey = files.filter(File::isFile).associateBy(BackupFolderEnforcer::dedupKeyOf)
-        val originals = BackupFolderEnforcer.cloudOriginals(account, byKey.keys)
+        val originals =
+            BackupFolderEnforcer.cloudOriginals(account, byKey.keys, byKey.mapValues { it.value.name })
+        Logger.printInfo {
+            "Folder offload of ${folder.name}: ${byKey.size} files, ${originals.size} with a " +
+                "cloud original using storage"
+        }
+        byKey
+            .filterKeys { it !in originals }
+            .values
+            .take(LOGGED_FILES)
+            .forEach {
+                Logger.printInfo {
+                    "Folder offload skipped ${it.name}: no active cloud original using storage " +
+                        "has its content"
+                }
+            }
         begin()
         ledger.attachAccount(account)
         BackupFolderEnforcer.keepOutOfAutoBackup(context)
@@ -35,6 +51,7 @@ internal class FolderOffload(
             val entry = byKey[key]?.let { stampForReupload(account, it, item) }
             if (entry != null) {
                 offloaded++
+                Logger.printInfo { "Folder offload queued ${entry.sanitizedFilename}" }
                 if (verifier.enqueue(entry)) {
                     ledger.save(true)
                     progress("Queued $offloaded of ${originals.size}...")
@@ -43,6 +60,7 @@ internal class FolderOffload(
         }
         ledger.save(true)
         BackupFolderEnforcer.rescanFolder(context, folder)
+        Logger.printInfo { "Folder offload queued $offloaded of ${originals.size}" }
         progress("Queued $offloaded of ${originals.size}. Waiting for re-uploads to verify...")
         verifier.finish()
         return offloaded
@@ -70,6 +88,10 @@ internal class FolderOffload(
         val stamped = ExportStamp.stampFile(file, "${ItemPipeline.STAMP_PREFIX}${item.dedupKey}")
         val reuploadKey = if (stamped) BackupFolderEnforcer.dedupKeyOf(file) else item.dedupKey
         if (reuploadKey == item.dedupKey) {
+            Logger.printInfo {
+                "Folder offload skipped ${file.name}: " +
+                    if (stamped) "stamping left its content unchanged" else "its type cannot be stamped"
+            }
             return null
         }
         val entry = ExportSessionLedger.Entry(item, item.dedupKey)
@@ -78,5 +100,9 @@ internal class FolderOffload(
         ledger.addEntries(listOf(entry))
         requestSync(account)
         return entry
+    }
+
+    private companion object {
+        const val LOGGED_FILES = 20
     }
 }

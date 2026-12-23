@@ -44,6 +44,10 @@ internal class ExportLauncher(
                 items.size,
                 ExportText.formatBytes(ExportPreflight.totalBytes(items)),
                 items.count { it.quotaBytes > 0 },
+                LocalOriginalsPlan.of(
+                    OffloadPrefs(activity).trashLocalOriginals(),
+                    LocalOriginalTrash.canManage(activity),
+                ),
             )
         ToolkitDialogs.confirm(
             activity,
@@ -74,9 +78,7 @@ internal class ExportLauncher(
         ToolkitDialogs.confirm(
             activity,
             "Free up storage from ${folder.name}?",
-            "Each file in this folder whose original uses storage gets a small change so it " +
-                "uploads as a new item, free of charge. Its original moves to the Photos trash " +
-                "once the new upload is confirmed in your library.",
+            SafeOffloadText.folderConfirmation(),
             "Start",
             { startFolder(folder, progress) },
         )

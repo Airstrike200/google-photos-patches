@@ -163,7 +163,8 @@ internal class ToolkitScreen(
         return rows.switchRow(
             "Trash local originals",
             "After a copy is confirmed in the cloud, move the local file it was made from to " +
-                "Android's trash (kept about 30 days). Needs Media management access.",
+                "Android's trash (kept about 30 days). Needs Media management access. Not used " +
+                "by the Folder source, which changes files in place.",
             prefs.trashLocalOriginals(),
         ) { checked ->
             prefs.setTrashLocalOriginals(checked)
