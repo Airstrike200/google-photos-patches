@@ -24,11 +24,14 @@ internal object BackupFolderEnforcer {
     private const val READ_BUFFER = 256 * 1024
     private const val TASK_OK = 200
     private const val RESCAN_MIN_INTERVAL_MS = 10L * 60L * 1000L
+    private const val FILES_RESCAN_MIN_INTERVAL_MS = 2L * 60L * 1000L
     private const val FOLDER_TASK =
         "com.google.android.apps.photos.localmedia.ui.ChangeFolderBackupStatusTask"
 
     private val rescanRunning = AtomicBoolean()
     @Volatile private var lastRescanMs = 0L
+    private val filesScanRunning = AtomicBoolean()
+    @Volatile private var lastFilesScanMs = 0L
 
     @JvmStatic
     fun exportFolder(): File =
@@ -228,6 +231,39 @@ internal object BackupFolderEnforcer {
         }
         lastRescanMs = now
         Thread({ scan(context, folder) }, "MorpheMediaRescan").start()
+    }
+
+    /**
+     * The same rescan for just [files], wherever they are, so a big folder is not walked for a few
+     * rewritten files. At most one runs, and not more than every two minutes unless [force].
+     */
+    fun rescanFiles(context: Context?, files: Collection<File>, force: Boolean = false) {
+        if (context == null || files.isEmpty()) {
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!force && now - lastFilesScanMs < FILES_RESCAN_MIN_INTERVAL_MS) {
+            return
+        }
+        if (!filesScanRunning.compareAndSet(false, true)) {
+            return
+        }
+        lastFilesScanMs = now
+        val paths = files.filter(File::isFile).map(File::getAbsolutePath)
+        Thread({ scanFiles(context, paths) }, "MorpheMediaRescan").start()
+    }
+
+    private fun scanFiles(context: Context, paths: List<String>) {
+        try {
+            paths.chunked(SCAN_BATCH).forEach {
+                MediaScannerConnection.scanFile(context, it.toTypedArray(), null, null)
+            }
+            Logger.printInfo { "Requested a rescan of ${paths.size} files" }
+        } catch (e: RuntimeException) {
+            Logger.printException({ "Could not rescan ${paths.size} files" }, e)
+        } finally {
+            filesScanRunning.set(false)
+        }
     }
 
     private fun scan(context: Context, folder: File) {

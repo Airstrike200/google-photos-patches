@@ -58,8 +58,11 @@ internal interface OffloadGateway : TrashGateway {
 
     fun withdrawUploads(keys: Collection<String>)
 
-    /** Makes Photos re-read files that were rewritten in place. */
-    fun rescanFolder()
+    /** Makes Photos re-read the files of [entries], which were rewritten in place. */
+    fun rescanFiles(entries: Collection<Entry>)
+
+    /** One line per entry saying what Photos' database holds about its upload; for the log. */
+    fun uploadDetail(entries: List<Entry>): List<String> = emptyList()
 
     fun ledgerChanged()
 
@@ -101,6 +104,8 @@ constructor(
     private val topUpRunning = AtomicBoolean()
     private val topUpAgain = AtomicBoolean()
     private val lastLocalSummary = AtomicReference("")
+    private val staleRequests = StaleRequests()
+    private val lastDetailMs = AtomicLong(0L)
 
     fun waitingCount(): Int = synchronized(lock) { waiting.size }
 
@@ -113,6 +118,7 @@ constructor(
             pendingTrash.clear()
             carrying.clear()
         }
+        staleRequests.clear()
         stopSchedule()
     }
 
@@ -290,11 +296,35 @@ constructor(
     }
 
     private fun requestUploadsWithinWindow() {
-        val keys =
-            gateway.entries().filter { it.kind() == Kind.VERIFYING }.mapNotNull { it.reuploadKey() }
-        val plan = SafeOffloadPolicy.uploadPlan(gateway.uploadStates(keys), UPLOAD_WINDOW)
+        val entries = gateway.entries().filter { it.kind() == Kind.VERIFYING }
+        val states = gateway.uploadStates(entries.mapNotNull { it.reuploadKey() })
+        // A request Photos has not turned into an upload for a while is withdrawn here and made
+        // again by the next pass, which sees it as not queued.
+        val stale = staleRequests.due(states, System.currentTimeMillis())
+        val plan = SafeOffloadPolicy.uploadPlan(states, UPLOAD_WINDOW, stale)
+        if (stale.isNotEmpty()) {
+            val late = entries.filter { it.reuploadKey() in stale }
+            Logger.printInfo {
+                "Photos did not start ${stale.size} requested uploads within " +
+                    "${StaleRequests.STALE_AFTER_MS / MILLIS_PER_MINUTE} minutes; asking again: " +
+                    late.take(LOGGED_KEYS).joinToString(prefix = "[", postfix = "]") {
+                        it.sanitizedFilename
+                    }
+            }
+            logDetail(late)
+            staleRequests.withdrawn(stale)
+        }
         gateway.withdrawUploads(plan.withdraw)
         gateway.startUploads(plan.start)
+    }
+
+    private fun logDetail(entries: List<Entry>) {
+        gateway.uploadDetail(entries.take(LOGGED_DETAIL)).forEach { line ->
+            Logger.printInfo { line }
+        }
+        if (entries.size > LOGGED_DETAIL) {
+            Logger.printInfo { "Upload detail: ${entries.size - LOGGED_DETAIL} more not shown" }
+        }
     }
 
     private fun confirmWaiting(finalPass: Boolean) {
@@ -328,8 +358,13 @@ constructor(
         val states = gateway.uploadStates(keys)
         snapshot.forEach { it.uploadChecked(states[it.reuploadKey()] ?: UploadState.UNCHECKED) }
         logVerifyState(snapshot, states, verified)
-        if (verified.isEmpty() && !deadlinePassed) {
-            gateway.rescanFolder()
+        // Files Photos has no backup item for may not be indexed yet; a scan makes it notice them.
+        val unindexed =
+            snapshot.filter {
+                it.reuploadKey() !in verified && states[it.reuploadKey()] in NOT_STARTED
+            }
+        if (unindexed.isNotEmpty() && !deadlinePassed) {
+            gateway.rescanFiles(unindexed)
         }
         val stillWaiting = promoteConfirmed(snapshot, verified)
         topUpUploads()
@@ -348,11 +383,29 @@ constructor(
             snapshot
                 .groupingBy { states[it.reuploadKey()] ?: UploadState.UNCHECKED }
                 .eachCount()
+        val stuck = staleRequests.stuck(states, System.currentTimeMillis()).size
+        val unstarted =
+            if (stuck > 0) ", still not started after ${StaleRequests.MAX_RETRIES} retries=$stuck"
+            else ""
         val summary =
-            "waiting=${snapshot.size}, confirmed in cloud=${verified.size}, uploads=$uploads"
+            "waiting=${snapshot.size}, confirmed in cloud=${verified.size}, uploads=$uploads" +
+                unstarted
         if (summary != lastVerifySummary) {
             lastVerifySummary = summary
             Logger.printInfo { "Verify pass: $summary" }
+        }
+        logDetailEvery(snapshot.filter { states[it.reuploadKey()] in NOT_STARTED })
+    }
+
+    // What Photos knows about copies that are not uploading, now and then while they wait.
+    private fun logDetailEvery(entries: List<Entry>) {
+        if (entries.isEmpty()) {
+            return
+        }
+        val now = System.currentTimeMillis()
+        val last = lastDetailMs.get()
+        if (now - last >= DETAIL_INTERVAL_MS && lastDetailMs.compareAndSet(last, now)) {
+            logDetail(entries)
         }
     }
 
@@ -530,6 +583,15 @@ constructor(
         /** How many times Photos is asked to give a copy its original's state before giving up. */
         const val CARRY_ATTEMPTS = 3
         private const val LOGGED_KEYS = 5
+        private const val LOGGED_DETAIL = 6
+        private const val DETAIL_INTERVAL_MS = 5L * 60L * 1000L
+        private val NOT_STARTED =
+            setOf(
+                UploadState.UNCHECKED,
+                UploadState.NOT_QUEUED,
+                UploadState.REQUESTED,
+                UploadState.FAILED,
+            )
         const val UPLOAD_WINDOW = 20
         const val RECHECK_BATCH = 200
         const val TRASH_SETTLE_MS = 90_000L

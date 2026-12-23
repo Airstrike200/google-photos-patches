@@ -40,6 +40,15 @@ Open it from **Morphe Settings → Storage**.
 
 Real Pixel 8/9 Pro users need to switch *Backup Storage Profile* to **Original device** temporarily for cloud Video Boost. *"Free up space"* percentage shows local `/data` usage, not cloud quota.
 
+## Version 1.4.5: stuck re-uploads (Folder source)
+
+Found testing 1.4.3 with the Folder source on 13 files: 8 were queued and `Verify pass` stayed at `waiting=8, uploads={REQUESTED=8}` for 30 minutes. Photos held an upload request for each file but never started an upload. Not yet tested on a device; the cause is not confirmed, so this release both works around the likely ones and logs what Photos knows.
+
+- **Stale requests are asked for again.** A request Photos has not turned into an upload within 5 minutes is withdrawn and requested again by the next pass, up to 3 times per file. The log says so (`Photos did not start N requested uploads within 5 minutes; asking again`). A request left over from an earlier run on the same content (re-upload keys are deterministic) is cleared this way. If a file is still not started after the retries, `Verify pass` adds `still not started after 3 retries=N`.
+- **Waiting files are rescanned.** Before, only the export folder was rescanned after the first pass, so a Folder source file Photos had missed was never rescanned again. Now every verify pass asks Android to rescan the files that have no upload yet, wherever they are (at most every 2 minutes), and the Folder source rescans just the files it changed.
+- **Per-file upload detail.** For files that are not uploading, the log gets one `Upload detail <name>` line every 5 minutes (and whenever a request is retried): the file's size on disk and in MediaStore, which dedup key Photos' local row for the file holds (`new key`, `old key, not hashed again yet`, `none`), whether the new key has a local row, its backup item, open and cancelled requests, and cloud rows for the new key. Search `Upload detail`.
+- Includes everything in 1.4.4.
+
 ## Version 1.4.4: clear the queue, clearer confirmations, Folder source fixes
 
 Found while testing 1.4.3 with the Folder source on a 13-file folder (Photos 8.3.0.1032258758, Android 15). Not yet tested on a device.
@@ -110,7 +119,7 @@ Based on kasimeka/morphe-patches v1.3.1, licensed GPLv3 with the Morphe section 
 
 - Google Photos only: the Busuu and CIB Pay patches and their sources were removed.
 - Original dates are kept on re-uploaded copies (above), with unit tests in `extensions/shared/library/src/test`.
-- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.4`, new release workflow, CI also runs the extension unit tests.
+- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.5`, new release workflow, CI also runs the extension unit tests.
 
 All other behaviour, including every option in the storage toolkit, is unchanged.
 
@@ -129,10 +138,10 @@ The patches file is written to `patches/build/libs/patches-<version>.mpp`. `scri
 ## Publishing a release
 
 1. Create `Airstrike200/google-photos-patches` on GitHub and push this repository to its default branch (`main`).
-2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.4`).
-3. `git tag v1.4.4 && git push origin v1.4.4`.
+2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.5`).
+3. `git tag v1.4.5 && git push origin v1.4.5`.
 
-The Release workflow builds and tests, attaches `patches-1.4.4.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.4 release that step creates, so they are only valid once it has run.
+The Release workflow builds and tests, attaches `patches-1.4.5.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.5 release that step creates, so they are only valid once it has run.
 
 ## Credits & License
 

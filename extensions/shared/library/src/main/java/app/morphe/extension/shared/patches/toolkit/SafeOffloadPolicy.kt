@@ -29,11 +29,20 @@ internal object SafeOffloadPolicy {
 
     /**
      * Photos recomputes backup progress over every requested item on each upload step, so thousands
-     * of requests starve its uploader of database connections. Keep at most [window] requested.
+     * of requests starve its uploader of database connections. Keep at most [window] requested. A
+     * [stale] request is withdrawn so that the next pass asks for it again; it no longer counts as
+     * requested.
      */
     @JvmStatic
-    fun uploadPlan(states: Map<String, UploadState>, window: Int): UploadPlan {
-        val requested = states.filterValues { it == UploadState.REQUESTED }.keys.toList()
+    @JvmOverloads
+    fun uploadPlan(
+        states: Map<String, UploadState>,
+        window: Int,
+        stale: Collection<String> = emptyList(),
+    ): UploadPlan {
+        val stalled = stale.filter { states[it] == UploadState.REQUESTED }
+        val requested =
+            states.filterValues { it == UploadState.REQUESTED }.keys.filterNot(stalled::contains)
         val waiting =
             states
                 .filterValues {
@@ -44,9 +53,9 @@ internal object SafeOffloadPolicy {
                 .keys
                 .toList()
         return if (requested.size > window) {
-            UploadPlan(emptyList(), requested.drop(window))
+            UploadPlan(emptyList(), stalled + requested.drop(window))
         } else {
-            UploadPlan(waiting.take(window - requested.size), emptyList())
+            UploadPlan(waiting.take(window - requested.size), stalled)
         }
     }
 

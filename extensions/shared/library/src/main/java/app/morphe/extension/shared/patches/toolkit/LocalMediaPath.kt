@@ -33,6 +33,28 @@ internal object LocalMediaPath {
     fun inDb(db: SQLiteDatabase, dedupKey: String): String? =
         fromLocalMedia(db, dedupKey) ?: fromSyncedFolders(db, dedupKey)
 
+    /**
+     * The dedup keys of the `local_media` rows whose file path is [path], or null when this Photos
+     * build has no path column to ask.
+     */
+    fun keysAtPath(db: SQLiteDatabase, path: String): List<String>? {
+        if (!PhotosDb.hasTable(db, LOCAL_MEDIA)) return null
+        val column =
+            FILE_PATH_COLUMNS.firstOrNull { PhotosDb.hasColumn(db, LOCAL_MEDIA, it) } ?: return null
+        if (!PhotosDb.hasColumn(db, LOCAL_MEDIA, "dedup_key")) return null
+        return db.rawQuery(
+                "SELECT dedup_key FROM $LOCAL_MEDIA WHERE $column = ? LIMIT $MAX_DB_ROWS",
+                arrayOf(path),
+            )
+            .use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        c.getString(0)?.let(::add)
+                    }
+                }
+            }
+    }
+
     /** Cloud upload timestamp (`server_creation_timestamp`) from `remote_media`, or 0 if absent. */
     fun resolveUploadTimestamp(account: AccountInfo?, dedupKey: String?): Long {
         val file = account?.let { File(it.dbPath) }?.takeIf { it.exists() }

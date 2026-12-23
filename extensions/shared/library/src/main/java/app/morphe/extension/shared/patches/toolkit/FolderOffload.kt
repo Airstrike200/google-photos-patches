@@ -47,9 +47,12 @@ internal class FolderOffload(
         ledger.attachAccount(account)
         BackupFolderEnforcer.keepOutOfAutoBackup(context)
         var offloaded = 0
+        val stamped = ArrayList<File>()
         for ((key, item) in originals) {
-            val entry = byKey[key]?.let { stampForReupload(account, it, item) }
-            if (entry != null) {
+            val file = byKey[key]
+            val entry = file?.let { stampForReupload(account, it, item) }
+            if (entry != null && file != null) {
+                stamped.add(file)
                 offloaded++
                 Logger.printInfo { "Folder offload queued ${entry.sanitizedFilename}" }
                 if (verifier.enqueue(entry)) {
@@ -59,7 +62,8 @@ internal class FolderOffload(
             }
         }
         ledger.save(true)
-        BackupFolderEnforcer.rescanFolder(context, folder)
+        // Only the files that changed; every verify pass scans the ones Photos has not picked up.
+        BackupFolderEnforcer.rescanFiles(context, stamped, force = true)
         Logger.printInfo { "Folder offload queued $offloaded of ${originals.size}" }
         progress("Queued $offloaded of ${originals.size}. Waiting for re-uploads to verify...")
         verifier.finish()
