@@ -57,6 +57,23 @@ internal object Sources {
         return items.orEmpty()
     }
 
+    /** The library's items among [keys] that [purpose] wants; null when it cannot be read. */
+    fun itemsWithKeys(
+        account: AccountInfo,
+        keys: Collection<String>,
+        purpose: Purpose,
+    ): List<MediaItem>? =
+        read(account, "items by key") { db ->
+            PhotosDb.tune(db)
+            val shape = shapeOf(db, REMOTE_MEDIA)
+            val found =
+                keys
+                    .chunked(KEYS_PER_QUERY)
+                    .mapNotNull { SourceQuery.withKeys(it, purpose, shape) }
+                    .flatMap { rows(db, it) }
+            SourceQuery.ordered(found)
+        }
+
     fun albums(account: AccountInfo): List<PhotosAlbum> =
         read(account, "albums", Albums::inDb).orEmpty()
 

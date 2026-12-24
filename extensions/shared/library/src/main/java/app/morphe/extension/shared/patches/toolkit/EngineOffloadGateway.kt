@@ -34,19 +34,8 @@ internal class EngineOffloadGateway(
         ledger.account?.let { ManualBackup.cancel(context, it.accountId, keys) }
     }
 
-    override fun rescanFiles(entries: Collection<Entry>) {
-        val export = BackupFolderEnforcer.exportFolder()
-        val files =
-            entries.mapNotNull { entry ->
-                runCatching { (entry.target().file as? CopyFile.At)?.path }.getOrNull()
-            }
-        // Copies in the export folder, and any whose file was not recorded, go by the folder scan.
-        val (inExport, elsewhere) =
-            files.map(::File).partition { it.parentFile?.absolutePath == export.absolutePath }
-        if (inExport.isNotEmpty() || files.size < entries.size) {
-            BackupFolderEnforcer.rescanFolder(context, export)
-        }
-        BackupFolderEnforcer.rescanFiles(context, elsewhere)
+    override fun rescanFolder() {
+        BackupFolderEnforcer.rescanFolder(context, BackupFolderEnforcer.exportFolder())
     }
 
     override fun uploadDetail(entries: List<Entry>): List<String> =
@@ -64,7 +53,7 @@ internal class EngineOffloadGateway(
         val origin = entry.origin as? LocalOrigin.LocalFolder
         val location = origin?.originalLocation
         val enabled = OffloadPrefs(context).trashLocalOriginals()
-        val copyAt = (entry.target().file as? CopyFile.At)?.path
+        val copyAt = entry.copyPath()
         val decision =
             LocalOriginalTrashPolicy.decide(
                 enabled = enabled,

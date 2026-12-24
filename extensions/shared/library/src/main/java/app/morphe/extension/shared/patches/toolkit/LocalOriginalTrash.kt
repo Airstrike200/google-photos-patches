@@ -8,13 +8,14 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.MediaStore
 import app.morphe.extension.shared.Logger
 
 /**
  * Moves a local original into Android's own trash (kept about 30 days, restorable from the
- * gallery), never deletes it. Android lets an app trash files it did not create only with the
- * "Media management apps" access, so without it nothing is touched.
+ * gallery), never deletes it. Android lets an app trash files it did not create with All files
+ * access, or through a request that Media management access answers without asking.
  */
 internal object LocalOriginalTrash {
     sealed interface Outcome {
@@ -51,9 +52,15 @@ internal object LocalOriginalTrash {
 
     /** True when this app holds the "Media management apps" access (Android 12 and later). */
     @TargetApi(Build.VERSION_CODES.S)
-    fun canManage(context: Context): Boolean =
+    private fun canManage(context: Context): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             runCatching { MediaStore.canManageMedia(context) }.getOrDefault(false)
+
+    /** True when a local original can be trashed: the dialogs promise it only then. */
+    fun allowed(context: Context): Boolean = hasAllFilesAccess() || canManage(context)
+
+    private fun hasAllFilesAccess(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
 
     /** The size of the live local file, or null when MediaStore has no live row for it. */
     fun currentBytes(context: Context, location: String): Long? =
@@ -71,6 +78,10 @@ internal object LocalOriginalTrash {
         val row = find(context, location) ?: return Outcome.NotFound
         if (row.trashed) {
             return Outcome.AlreadyTrashed
+        }
+        // Without either access the dialogs said the file stays, so it does.
+        if (!allowed(context)) {
+            return Outcome.NeedsPermission
         }
         val direct = trashDirectly(context, row.uri)
         if (direct == null) {
@@ -111,9 +122,18 @@ internal object LocalOriginalTrash {
             "${t.javaClass.simpleName}: ${t.message}"
         }
 
+    // The request is carried out by another process, a moment after it is sent.
+    private fun seenTrashed(context: Context, location: String): Boolean {
+        repeat(CONFIRM_TRIES) {
+            if (find(context, location)?.trashed == true) return true
+            Thread.sleep(CONFIRM_POLL_MS)
+        }
+        return find(context, location)?.trashed == true
+    }
+
     // A call that returns is not proof: the row is read again.
     private fun confirmed(context: Context, location: String, how: String): Outcome =
-        if (find(context, location)?.trashed == true) {
+        if (seenTrashed(context, location)) {
             Logger.printInfo { "Trashed local original $location via $how" }
             Outcome.Trashed
         } else {
@@ -174,4 +194,6 @@ internal object LocalOriginalTrash {
     }
 
     private const val CONTENT_SCHEME = "content://"
+    private const val CONFIRM_TRIES = 10
+    private const val CONFIRM_POLL_MS = 300L
 }

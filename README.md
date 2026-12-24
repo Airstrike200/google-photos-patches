@@ -40,6 +40,27 @@ Open it from **Morphe Settings → Storage**.
 
 Real Pixel 8/9 Pro users need to switch *Backup Storage Profile* to **Original device** temporarily for cloud Video Boost. *"Free up space"* percentage shows local `/data` usage, not cloud quota.
 
+## Version 1.4.6: the Folder source uses the album pipeline
+
+The 1.4.5 test (13 files, Folder source) gave the cause of the stuck uploads: 25 minutes after a file was rewritten in place, Photos still listed it under its old content key and had no local file for the new one, so it never uploaded it. Asking again or rescanning cannot help. Not yet tested on a device.
+
+- **Files in a phone folder are no longer changed.** The Folder source now finds the cloud originals behind the folder's files and frees them up the way the Album source does (tested in 1.4.2): copy, upload the copy, confirm it is free, carry favourite/archive/albums, trash the cloud original, put the copy in the folder with a suffix in its name. The copy is made from the file in the folder, so nothing is downloaded.
+- **"Trash local originals" now applies to the Folder source.** With it off, the folder ends up with both the file and its copy.
+- **Files changed by 1.4.5 or older are recognised.** They no longer match their cloud original, but do once the added stamp is taken away; only an exact match counts. Their stuck upload requests are withdrawn when the new run starts. If such a file did upload in the meantime it is left out, so it is not uploaded twice.
+- Files in Android's trash (`.trashed-…`) in the folder are ignored.
+- A folder run replaces the queue, as an album run does, instead of adding to it.
+- The confirmations say "Trash local originals is ON" or "is OFF" in words.
+- Log lines start with `Folder source`; each copied file logs as in an album run.
+
+Found by a full review against upstream v1.3.1 (the first four were reproduced by running the queue code against a stand-in for Photos):
+
+- **A new run no longer gets stuck behind an old one.** A run started while an earlier one was still waiting on uploads (also after *Clear everything*) was ignored, and the queue stayed at "pending". Also in upstream.
+- **Slow uploads are no longer cancelled.** 1.4.5 withdrew any upload request older than 5 minutes, up to 3 times, but a request stays open while its file uploads. That could restart large videos and files waiting their turn, in album runs too. Requests are not withdrawn for their age any more, and the export folder is rescanned as in upstream.
+- **"Trash local originals" also covers originals that reach Photos' trash late** (after the 90 second wait, or after a restart). They were skipped without a word.
+- **"Trash local originals" now says what it does.** It works with All files access, but the confirmation only looked at Media management, so it could say local files are left alone and then trash them. It now checks for either and asks for All files access.
+- A HEIC file whose bytes say HEIF was saved as `.heic.heif` and then counted as a deleted copy. The saved file's real path is now read back.
+- A folder run says so when Photos' library cannot be read, instead of finding nothing.
+
 ## Version 1.4.5: stuck re-uploads (Folder source)
 
 Found testing 1.4.3 with the Folder source on 13 files: 8 were queued and `Verify pass` stayed at `waiting=8, uploads={REQUESTED=8}` for 30 minutes. Photos held an upload request for each file but never started an upload. Not yet tested on a device; the cause is not confirmed, so this release both works around the likely ones and logs what Photos knows.
@@ -104,7 +125,7 @@ Version 1.4.0 fixes copies coming back dated with the moment they were downloade
 - Photos' capture date is written into the copy when the copy is rewritten anyway (re-upload tag, Safe Offload) or is a thumbnail. Blank, zeroed or pre-1990 embedded dates are treated as missing; real ones are never overwritten.
 - After publishing, the capture date is set on the exported file's modified time and on its MediaStore row (`DATE_TAKEN`, `DATE_MODIFIED`, `DATE_ADDED`).
 - Re-upload tagging and Safe Offload stamping keep the file's modified time.
-- Folder offload repairs files exported by older versions: before re-uploading, it sets the Photos date on the file.
+- The Folder source writes the Photos date into its copies the same way.
 
 **Limits.**
 
@@ -119,7 +140,7 @@ Based on kasimeka/morphe-patches v1.3.1, licensed GPLv3 with the Morphe section 
 
 - Google Photos only: the Busuu and CIB Pay patches and their sources were removed.
 - Original dates are kept on re-uploaded copies (above), with unit tests in `extensions/shared/library/src/test`.
-- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.5`, new release workflow, CI also runs the extension unit tests.
+- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.6`, new release workflow, CI also runs the extension unit tests.
 
 All other behaviour, including every option in the storage toolkit, is unchanged.
 
@@ -138,10 +159,10 @@ The patches file is written to `patches/build/libs/patches-<version>.mpp`. `scri
 ## Publishing a release
 
 1. Create `Airstrike200/google-photos-patches` on GitHub and push this repository to its default branch (`main`).
-2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.5`).
-3. `git tag v1.4.5 && git push origin v1.4.5`.
+2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.6`).
+3. `git tag v1.4.6 && git push origin v1.4.6`.
 
-The Release workflow builds and tests, attaches `patches-1.4.5.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.5 release that step creates, so they are only valid once it has run.
+The Release workflow builds and tests, attaches `patches-1.4.6.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.5 release that step creates, so they are only valid once it has run.
 
 ## Credits & License
 

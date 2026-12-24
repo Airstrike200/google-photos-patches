@@ -177,6 +177,9 @@ internal class ExportSessionLedger(context: Context) {
             )
         }
 
+        /** Where the exported copy is on the device, when that was recorded. */
+        fun copyPath(): String? = (ItemStateMachine.exportOf(state)?.file as? CopyFile.At)?.path
+
         fun estimatedBytes(): Long =
             progress.expected ?: if (isVideo) UNKNOWN_VIDEO_BYTES else UNKNOWN_PHOTO_BYTES
 
@@ -327,25 +330,6 @@ internal class ExportSessionLedger(context: Context) {
     }
 
     fun getStageFile(e: Entry): File = File(getStageDir(), e.stageFilename)
-
-    fun attachAccount(account: StorageScanner.AccountInfo) {
-        synchronized(lock) {
-            this.account = account
-            mode = ExportMode.SAFE_OFFLOAD
-            dirty = true
-        }
-    }
-
-    fun addEntries(additions: List<Entry>) {
-        synchronized(lock) {
-            for (e in additions) {
-                if (entryMap.containsKey(e.itemKey)) continue
-                entries.add(e)
-                entryMap[e.itemKey] = e
-            }
-            dirty = true
-        }
-    }
 
     fun resetNewSession(
         account: StorageScanner.AccountInfo?,

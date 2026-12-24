@@ -163,35 +163,34 @@ internal class ToolkitScreen(
         return rows.switchRow(
             "Trash local originals",
             "After a copy is confirmed in the cloud, move the local file it was made from to " +
-                "Android's trash (kept about 30 days). Needs Media management access. Not used " +
-                "by the Folder source, which changes files in place.",
+                "Android's trash (kept about 30 days). Needs All files access.",
             prefs.trashLocalOriginals(),
         ) { checked ->
             prefs.setTrashLocalOriginals(checked)
-            if (checked && !LocalOriginalTrash.canManage(activity)) {
-                askForMediaManagement()
+            if (checked && !LocalOriginalTrash.allowed(activity)) {
+                askForFileAccess()
             }
         }
     }
 
-    // Android lets an app trash files it did not create only with this special access; it is
-    // granted on a system page the user opens from here.
-    private fun askForMediaManagement() {
-        val opened = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && openMediaManagement()
+    // Android lets an app trash files it did not create only with a special access; it is granted
+    // on a system page the user opens from here.
+    private fun askForFileAccess() {
+        val opened = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && openFileAccess()
         toast(
             if (opened) {
-                "Allow Photos under Media management apps, then come back"
+                "Allow All files access for Photos, then come back"
             } else {
-                "Turn on Media management for Photos in the phone's Settings → Apps → Special access"
+                "Turn on All files access for Photos in the phone's Settings → Apps → Special access"
             }
         )
     }
 
-    @TargetApi(Build.VERSION_CODES.S)
-    private fun openMediaManagement(): Boolean =
+    @TargetApi(Build.VERSION_CODES.R)
+    private fun openFileAccess(): Boolean =
         runCatching {
                 activity.startActivity(
-                    Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA)
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
                         .setData(Uri.parse("package:${activity.packageName}"))
                 )
             }
@@ -238,7 +237,7 @@ internal class ToolkitScreen(
         val items = (found as? Found.Items)?.items
         val current = source
         when {
-            // The folder's files are hashed one by one; the library's view of them may lag.
+            // The folder's files are read one by one; the library's view of them may lag.
             current is Source.Folder ->
                 launcher.offloadFolder(current.folder) { queueSummary.text = it }
             items == null -> toast("Still reading your photos")

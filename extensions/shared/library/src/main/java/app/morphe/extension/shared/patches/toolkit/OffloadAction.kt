@@ -12,7 +12,8 @@ internal enum class OffloadAction(val title: String) {
         when (this) {
             FREE_UP ->
                 if (source is Source.Folder) {
-                    "Re-upload these files free, then trash the originals that used storage"
+                    "Re-upload a copy of each file free, put it in the same folder, then trash the " +
+                        "cloud original that used storage"
                 } else {
                     "Keep a copy on this phone, re-upload it free, then trash the original " +
                         "that used storage"

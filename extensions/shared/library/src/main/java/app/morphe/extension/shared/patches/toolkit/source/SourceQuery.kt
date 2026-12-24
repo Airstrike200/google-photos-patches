@@ -35,7 +35,17 @@ internal object SourceQuery {
     ): SqlQuery? {
         val from = sourceClauses(source, hasLocalMedia) ?: return null
         val wanted = purposeClause(purpose, shape) ?: return null
-        val clauses = notRemoved(shape) + from + wanted
+        return items(shape, notRemoved(shape) + from + wanted)
+    }
+
+    /** The library's items among [keys] that [purpose] wants; null as for [library]. */
+    fun withKeys(keys: List<String>, purpose: Purpose, shape: TableShape): SqlQuery? {
+        val wanted = purposeClause(purpose, shape) ?: return null
+        val named = Clause("dedup_key IN (${placeholders(keys.size)})", keys)
+        return items(shape, notRemoved(shape) + named + wanted)
+    }
+
+    private fun items(shape: TableShape, clauses: List<Clause>): SqlQuery {
         val where = clauses.joinToString(" AND ") { it.sql }
         val sql =
             "SELECT dedup_key, ${mediaKey(shape)}, filename, size_bytes, ${orZero(shape, QUOTA)}, " +

@@ -53,9 +53,20 @@ class SafeOffloadTextTest {
     }
 
     @Test
-    fun theFolderWordingNamesTheCloudOriginalAndTheSwitch() {
-        val text = SafeOffloadText.folderConfirmation()
-        assertTrue("cloud original" in text)
-        assertTrue("Trash local originals does not apply" in text)
+    fun theFolderWordingFollowsTheSwitchToo() {
+        val off = SafeOffloadText.folderConfirmation(13, "9 MB", LocalOriginalsPlan.LEAVE)
+        val on = SafeOffloadText.folderConfirmation(13, "9 MB", LocalOriginalsPlan.TRASH)
+        assertTrue("is OFF" in off)
+        assertTrue("is ON" in on)
+        assertTrue("cloud original" in off)
+        assertTrue("Files: 13 (9 MB)" in off)
+    }
+
+    @Test
+    fun theFolderWordingCountsWhatWasLeftOutOnlyWhenThereIsSome() {
+        val none = SafeOffloadText.folderConfirmation(13, "9 MB", LocalOriginalsPlan.LEAVE)
+        val two = SafeOffloadText.folderConfirmation(13, "9 MB", LocalOriginalsPlan.LEAVE, 2)
+        assertFalse("Left out" in none)
+        assertTrue("Left out: 2" in two)
     }
 }
