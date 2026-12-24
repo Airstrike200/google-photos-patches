@@ -276,6 +276,8 @@ internal class ExportSessionLedger(context: Context) {
         @JvmField val speedMBs: Double,
         @JvmField val etaSeconds: Long,
         @JvmField val activeEntries: List<EntrySnapshot>,
+        /** Copies done but for a favourite, archive or album, which Retry tries again. */
+        @JvmField val notCarriedCount: Int,
     )
 
     class EntrySnapshot(e: Entry) {
@@ -474,6 +476,7 @@ internal class ExportSessionLedger(context: Context) {
                 speedMBs,
                 etaSeconds,
                 activeList,
+                entries.count { it.kind() == Kind.NOT_CARRIED },
             )
         }
 
@@ -481,7 +484,7 @@ internal class ExportSessionLedger(context: Context) {
         var count = 0
         synchronized(lock) {
             for (e in entries) {
-                if (e.kind() == Kind.FAILED) {
+                if (e.kind() == Kind.FAILED || e.kind() == Kind.NOT_CARRIED) {
                     e.retryFailed()
                     count++
                 }

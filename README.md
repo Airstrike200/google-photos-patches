@@ -40,6 +40,16 @@ Open it from **Morphe Settings → Storage**.
 
 Real Pixel 8/9 Pro users need to switch *Backup Storage Profile* to **Original device** temporarily for cloud Video Boost. *"Free up space"* percentage shows local `/data` usage, not cloud quota.
 
+## Version 1.4.7: albums on the copy
+
+The 1.4.6 device test (13 files, Folder source) uploaded everything in about 2 minutes, which confirms the 1.4.6 fix. Five originals were trashed; the eight whose original was in an album ended as "original kept (couldn't restore 1 album)", with no failure in the log. Photos had accepted every request, but shows it only after its next sync. The app did not ask for a sync, looked once right away, and every pass (opening the queue page included) used up one of 3 tries. Also in upstream. Reproduced and checked against a stand-in for Photos; not yet tested on a device.
+
+- After asking for a favourite, archive or album, the app asks Photos to sync and waits for the change to show. An accepted request gets 5 minutes before it is made again, a refused one 30 seconds, up to 5 tries. Passes in between only look.
+- Items without an album are trashed first and no longer wait for the others.
+- **Retry failed** in the export queue also covers "couldn't restore" items. The copy is not exported or uploaded again. *Clear finished items* keeps them.
+- Two passes can no longer work on the same item at once, and a replaced or cleared run lets go of its items while it waits.
+- New log line: search `Carry pass`.
+
 ## Version 1.4.6: the Folder source uses the album pipeline
 
 The 1.4.5 test (13 files, Folder source) gave the cause of the stuck uploads: 25 minutes after a file was rewritten in place, Photos still listed it under its old content key and had no local file for the new one, so it never uploaded it. Asking again or rescanning cannot help. Not yet tested on a device.
@@ -140,7 +150,7 @@ Based on kasimeka/morphe-patches v1.3.1, licensed GPLv3 with the Morphe section 
 
 - Google Photos only: the Busuu and CIB Pay patches and their sources were removed.
 - Original dates are kept on re-uploaded copies (above), with unit tests in `extensions/shared/library/src/test`.
-- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.6`, new release workflow, CI also runs the extension unit tests.
+- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.4.7`, new release workflow, CI also runs the extension unit tests.
 
 All other behaviour, including every option in the storage toolkit, is unchanged.
 
@@ -159,10 +169,10 @@ The patches file is written to `patches/build/libs/patches-<version>.mpp`. `scri
 ## Publishing a release
 
 1. Create `Airstrike200/google-photos-patches` on GitHub and push this repository to its default branch (`main`).
-2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.6`).
-3. `git tag v1.4.6 && git push origin v1.4.6`.
+2. Make sure `version` in `gradle.properties` is the one you want (currently `1.4.7`).
+3. `git tag v1.4.7 && git push origin v1.4.7`.
 
-The Release workflow builds and tests, attaches `patches-1.4.6.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.5 release that step creates, so they are only valid once it has run.
+The Release workflow builds and tests, attaches `patches-1.4.7.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.5 release that step creates, so they are only valid once it has run.
 
 ## Credits & License
 

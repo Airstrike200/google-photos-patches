@@ -26,9 +26,9 @@ internal class EngineOffloadGateway(
         ledger.account?.let { ManualBackup.start(context, it.accountId, keys) }
     }
 
-    override fun carryOver(target: OffloadTarget, missing: LibraryState) {
+    override fun carryOver(target: OffloadTarget, missing: LibraryState): Boolean =
         ledger.account?.let { LibraryCarry.apply(context, it.accountId, target.copy, missing) }
-    }
+            ?: false
 
     override fun withdrawUploads(keys: Collection<String>) {
         ledger.account?.let { ManualBackup.cancel(context, it.accountId, keys) }

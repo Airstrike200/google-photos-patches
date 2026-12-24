@@ -23,8 +23,11 @@ internal interface TrashGateway {
     /** What is known about each target; one Photos' database could not be read for is left out. */
     fun observe(targets: Collection<OffloadTarget>): Map<OffloadTarget, TargetObservation>
 
-    /** Asks Photos to give [target]'s copy what it lacks of the original: [missing]. */
-    fun carryOver(target: OffloadTarget, missing: LibraryState)
+    /**
+     * Asks Photos to give [target]'s copy what it lacks of the original: [missing]. True when
+     * Photos accepted it, which its database shows only after a sync.
+     */
+    fun carryOver(target: OffloadTarget, missing: LibraryState): Boolean
 
     /**
      * Moves [entry]'s exported copy back to its original local folder if it existed locally before
@@ -100,6 +103,12 @@ constructor(
 
     // Copies still being given their original's state, held until the next pass.
     private val carrying = ArrayList<Entry>()
+
+    // Items a batch is working on right now, which another pass must not pick up as well.
+    private val inCommit = HashSet<Entry>()
+
+    // When an item's favourite, archive or albums may be asked for again.
+    private val nextCarryMs = ConcurrentHashMap<String, Long>()
     private val refreshRunning = AtomicBoolean()
     private val recheckStartedAtMs = AtomicLong(0L)
     private val topUpRunning = AtomicBoolean()
@@ -120,8 +129,10 @@ constructor(
             waiting.clear()
             pendingTrash.clear()
             carrying.clear()
+            inCommit.clear()
         }
         trashUnseen.clear()
+        nextCarryMs.clear()
         stopSchedule()
     }
 
@@ -250,7 +261,7 @@ constructor(
         entries.filter { it.kind() == Kind.VERIFYING && it !in waiting }.forEach(waiting::add)
         entries
             .filter { it.kind() == Kind.TRASHING || it.kind() == Kind.CARRYING }
-            .filter { it !in pendingTrash }
+            .filter { it !in pendingTrash && it !in inCommit }
             .forEach(pendingTrash::add)
     }
 
@@ -448,11 +459,19 @@ constructor(
                 val head = pendingTrash.subList(0, minOf(size, BATCH_SIZE))
                 val batch = ArrayList(head)
                 head.clear()
+                inCommit.addAll(batch)
                 batch
             }
         }
 
-    private fun commit(batch: List<Entry>): Boolean {
+    private fun commit(batch: List<Entry>): Boolean =
+        try {
+            commitHeld(batch)
+        } finally {
+            synchronized(lock) { inCommit.removeAll(batch.toSet()) }
+        }
+
+    private fun commitHeld(batch: List<Entry>): Boolean {
         // Photos' database is read right before the trash, so an original or a copy deleted by hand
         // settles its item instead; a batch it could not be read for goes back to the queue.
         val seen = gateway.observe(batch.map(Entry::target))
@@ -460,10 +479,9 @@ constructor(
         settleLateTrash(batch)
         // A trash an earlier run sent and never saw applied is sent again once observed.
         batch.filter { it.kind() == Kind.TRASHING }.forEach(Entry::trashUnconfirmed)
-        carry(batch.filter { it.kind() == Kind.CARRYING })
-        val (cleared, rest) = batch.partition { it.kind() == Kind.CLEARED }
-        requeue(rest.filter { it.kind() == Kind.CONFIRMED })
-        hold(rest.filter { it.kind() == Kind.CARRYING })
+        val lacking = batch.filter { it.kind() == Kind.CARRYING }
+        val cleared = owned(batch.filter { it.kind() == Kind.CLEARED })
+        requeue(owned(batch.filter { it.kind() == Kind.CONFIRMED }))
         // A pause or cancel that came while the batch was being read keeps it from the trash.
         val committed =
             when {
@@ -479,6 +497,10 @@ constructor(
                     false
                 }
             }
+        // After the trash, as it can wait a while; what it clears is read again before its trash.
+        carry(owned(lacking))
+        requeue(owned(lacking.filter { it.kind() == Kind.CLEARED }))
+        hold(owned(lacking.filter { it.kind() == Kind.CARRYING }))
         gateway.ledgerChanged()
         topUpUploads()
         return committed
@@ -510,7 +532,7 @@ constructor(
     private fun sent(cleared: List<Entry>, accepted: Map<String, OriginalRow>): Boolean {
         val (taken, refused) = cleared.partition { it.item.dedupKey in accepted }
         refused.forEach(Entry::trashRejected)
-        requeue(refused)
+        requeue(owned(refused))
         taken.forEach { it.trashAccepted(accepted.getValue(it.item.dedupKey)) }
         val missing = untrashedAfterSettling(taken)
         Logger.printInfo {
@@ -523,26 +545,66 @@ constructor(
         }
         missing.forEach(Entry::trashUnconfirmed)
         missing.forEach { trashUnseen.add(it.itemKey) }
-        requeue(missing)
+        requeue(owned(missing))
         // Only an original Photos' database shows trashed has its local file touched.
         taken.filterNot(missing::contains).forEach(gateway::trashLocalOriginal)
         logLocalOriginals(taken)
         return refused.isEmpty() && missing.isEmpty()
     }
 
-    // Each try is counted before Photos is asked, then the copy is read again; one still lacking
-    // something waits for a later pass.
+    // Photos shows an accepted favourite, archive or album only after its next sync, which can take
+    // minutes. So a request is given time to show, with a sync asked for, before it counts as
+    // failed and is made again; passes in between, such as opening the queue, only look.
     private fun carry(entries: List<Entry>) {
         if (entries.isEmpty() || !mayRun()) {
             return
         }
-        entries.forEach { it.carryTried(CARRY_ATTEMPTS) }
-        val trying = entries.filter { it.kind() == Kind.CARRYING }
-        trying.forEach { gateway.carryOver(it.target(), it.missing) }
-        val seen = gateway.observe(trying.map(Entry::target))
-        trying.forEach { entry -> seen[entry.target()]?.let(entry::observed) }
+        val now = System.currentTimeMillis()
+        val due = entries.filter { now >= (nextCarryMs[it.itemKey] ?: 0L) }
+        due.forEach { it.carryTried(CARRY_ATTEMPTS) }
+        val asking = due.filter { it.kind() == Kind.CARRYING }
+        val refused = asking.filterNot { gateway.carryOver(it.target(), it.missing) }
+        val asked = System.currentTimeMillis()
+        asking.forEach { entry ->
+            nextCarryMs[entry.itemKey] =
+                asked + if (entry in refused) CARRY_RETRY_MS else CARRY_WAIT_MS
+        }
         gateway.ledgerChanged()
+        val waitingToShow = entries.filter { it.kind() == Kind.CARRYING && it !in refused }
+        val unseen = uncarriedAfterSettling(waitingToShow)
+        gateway.ledgerChanged()
+        Logger.printInfo {
+            "Carry pass of ${entries.size}: asked for ${asking.size}, refused ${refused.size}; " +
+                "${waitingToShow.size - unseen.size} now show it in Photos' database, " +
+                "${unseen.size} not yet, " +
+                "given up ${entries.count { it.kind() == Kind.NOT_CARRIED }}"
+        }
     }
+
+    private fun uncarriedAfterSettling(entries: List<Entry>): List<Entry> {
+        var unseen = entries
+        val until = System.currentTimeMillis() + settleMs
+        var nextSync = 0L
+        while (unseen.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            if (now >= nextSync) {
+                gateway.syncNow()
+                nextSync = now + CARRY_SYNC_MS
+            }
+            val seen = gateway.observe(unseen.map(Entry::target))
+            unseen.forEach { entry -> seen[entry.target()]?.let(entry::observed) }
+            unseen = unseen.filter { it.kind() == Kind.CARRYING }
+            val mayWait = unseen.isNotEmpty() && System.currentTimeMillis() < until && mayRun()
+            if (!mayWait || owned(unseen).isEmpty() || gateway.stopRequested() || !sleep(pollMs)) {
+                break
+            }
+        }
+        return unseen
+    }
+
+    // The entries this commit still holds: a new run or a cleared queue takes them all away.
+    private fun owned(entries: List<Entry>): List<Entry> =
+        synchronized(lock) { entries.filter(inCommit::contains) }
 
     private fun hold(entries: List<Entry>) {
         if (entries.isEmpty()) {
@@ -565,7 +627,7 @@ constructor(
         gateway.syncNow()
         val deadline = System.currentTimeMillis() + settleMs
         var missing = settle(trashing)
-        while (shouldWaitForTrash(missing.isNotEmpty(), deadline)) {
+        while (shouldWaitForTrash(owned(missing).isNotEmpty(), deadline)) {
             missing = settle(missing)
         }
         return missing
@@ -592,7 +654,12 @@ constructor(
         const val BATCH_SIZE = 50
 
         /** How many times Photos is asked to give a copy its original's state before giving up. */
-        const val CARRY_ATTEMPTS = 3
+        const val CARRY_ATTEMPTS = 5
+
+        // How long an accepted request may take to show, and how soon a refused one is made again.
+        private const val CARRY_WAIT_MS = 5L * 60L * 1000L
+        private const val CARRY_RETRY_MS = 30_000L
+        private const val CARRY_SYNC_MS = 30_000L
         private const val LOGGED_KEYS = 5
         private const val LOGGED_DETAIL = 6
         private const val LOGGED_LOCAL = 50
