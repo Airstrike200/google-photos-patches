@@ -69,4 +69,15 @@ class SafeOffloadTextTest {
         assertFalse("Left out" in none)
         assertTrue("Left out: 2" in two)
     }
+
+    @Test
+    fun filtersInUseAreNamed() {
+        val filters = "Videos, at least 500 MB"
+        val run = SafeOffloadText.confirmation(3, "2 GB", 3, filters = filters)
+        val folder =
+            SafeOffloadText.folderConfirmation(3, "2 GB", LocalOriginalsPlan.LEAVE, 1, filters)
+        assertTrue("Filters: $filters" in run)
+        assertTrue("Filters: $filters" in folder)
+        assertFalse("Filters" in SafeOffloadText.confirmation(3, "2 GB", 3))
+    }
 }

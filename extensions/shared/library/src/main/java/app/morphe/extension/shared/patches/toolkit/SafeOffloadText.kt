@@ -31,6 +31,7 @@ internal object SafeOffloadText {
         sizeText: String,
         quotaItemCount: Int,
         local: LocalOriginalsPlan = LocalOriginalsPlan.LEAVE,
+        filters: String = "",
     ): String = buildString {
         appendLine("Safe Offload guarantees zero data loss:")
         appendLine()
@@ -47,6 +48,9 @@ internal object SafeOffloadText {
         appendLine("Items: $itemCount ($sizeText)")
         if (quotaItemCount > 0) {
             appendLine("Quota-consuming items: $quotaItemCount")
+        }
+        if (filters.isNotEmpty()) {
+            appendLine("Filters: $filters")
         }
         appendLine()
         append("Would you like to start Safe Offload?")
@@ -72,6 +76,7 @@ internal object SafeOffloadText {
         sizeText: String,
         local: LocalOriginalsPlan,
         alreadyFreeCount: Int = 0,
+        filters: String = "",
     ): String = buildString {
         appendLine("Your files are not changed. For each one whose cloud original uses storage:")
         appendLine()
@@ -84,6 +89,10 @@ internal object SafeOffloadText {
         appendLine("4. ${localOriginals(local)}")
         appendLine()
         append("Files: $itemCount ($sizeText)")
+        if (filters.isNotEmpty()) {
+            appendLine()
+            append("Filters: $filters")
+        }
         if (alreadyFreeCount > 0) {
             appendLine()
             appendLine()
