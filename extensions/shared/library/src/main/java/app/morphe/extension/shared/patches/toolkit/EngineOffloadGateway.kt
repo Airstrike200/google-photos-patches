@@ -72,16 +72,20 @@ internal class EngineOffloadGateway(
                 Logger.printInfo { "Local original of $name kept: ${decision.reason}" }
             location != null -> {
                 val outcome = LocalOriginalTrash.trash(context, location)
-                Logger.printInfo { "Local original of $name ($location): $outcome" }
+                Logger.printInfo { "Local original of $name: $outcome" }
             }
         }
     }
 
     override fun localOriginalSummary(entries: List<Entry>): String {
         val located =
-            entries.mapNotNull { entry ->
-                (entry.origin as? LocalOrigin.LocalFolder)?.originalLocation?.let { entry to it }
-            }
+            entries
+                .mapNotNull { entry ->
+                    (entry.origin as? LocalOrigin.LocalFolder)?.originalLocation?.let {
+                        entry to it
+                    }
+                }
+                .sortedBy { it.first.sanitizedFilename }
         if (located.isEmpty()) {
             return ""
         }

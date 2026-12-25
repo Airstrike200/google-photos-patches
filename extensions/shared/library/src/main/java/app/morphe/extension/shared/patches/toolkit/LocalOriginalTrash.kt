@@ -43,11 +43,13 @@ internal object LocalOriginalTrash {
     private class Row(val uri: Uri, val bytes: Long, val trashed: Boolean)
 
     @TargetApi(Build.VERSION_CODES.R)
+    @Suppress("DEPRECATION")
     private fun projection(): Array<String> =
         arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.IS_TRASHED,
+            MediaStore.MediaColumns.DATA,
         )
 
     /** True when this app holds the "Media management apps" access (Android 12 and later). */
@@ -85,15 +87,15 @@ internal object LocalOriginalTrash {
         }
         val direct = trashDirectly(context, row.uri)
         if (direct == null) {
-            return confirmed(context, location, "update")
+            return confirmed(context, row.uri, "update")
         }
-        Logger.printInfo { "Direct trash of $location refused: $direct" }
+        Logger.printInfo { "Direct trash of a local original refused: $direct" }
         if (!canManage(context)) {
             return Outcome.NeedsPermission
         }
         val requested = trashByRequest(context, row.uri)
         return if (requested == null) {
-            confirmed(context, location, "trash request")
+            confirmed(context, row.uri, "trash request")
         } else {
             Outcome.Failed("update refused ($direct); trash request failed ($requested)")
         }
@@ -122,19 +124,19 @@ internal object LocalOriginalTrash {
             "${t.javaClass.simpleName}: ${t.message}"
         }
 
-    // The request is carried out by another process, a moment after it is sent.
-    private fun seenTrashed(context: Context, location: String): Boolean {
+    // Asked for by row, which keeps its id: Android renames the file as it trashes it. A request is
+    // carried out by another process, a moment after it is sent.
+    private fun seenTrashed(context: Context, row: Uri): Boolean {
         repeat(CONFIRM_TRIES) {
-            if (find(context, location)?.trashed == true) return true
+            if (find(context, row.toString())?.trashed == true) return true
             Thread.sleep(CONFIRM_POLL_MS)
         }
-        return find(context, location)?.trashed == true
+        return find(context, row.toString())?.trashed == true
     }
 
     // A call that returns is not proof: the row is read again.
-    private fun confirmed(context: Context, location: String, how: String): Outcome =
-        if (seenTrashed(context, location)) {
-            Logger.printInfo { "Trashed local original $location via $how" }
+    private fun confirmed(context: Context, row: Uri, how: String): Outcome =
+        if (seenTrashed(context, row)) {
             Outcome.Trashed
         } else {
             Outcome.Failed("the $how returned but the file is still not in Android's trash")
@@ -150,26 +152,42 @@ internal object LocalOriginalTrash {
     private fun lookUp(context: Context, location: String): Row? =
         try {
             if (location.startsWith(CONTENT_SCHEME)) {
-                query(context, Uri.parse(location), null, null)
+                query(context, Uri.parse(location), null, null) { true }
             } else {
-                query(
-                    context,
-                    MediaStore.Files.getContentUri("external"),
-                    "${MediaStore.MediaColumns.DATA} = ?",
-                    arrayOf(location),
-                )
+                byPath(context, "=", location) { it == location }
+                    ?: byPath(context, "LIKE", LocalOriginalTrashPolicy.trashedPattern(location)) {
+                        LocalOriginalTrashPolicy.isTrashedNameOf(location, it)
+                    }
             }
         } catch (t: Throwable) {
-            Logger.printException({ "Could not look up $location" }, t)
+            Logger.printException({ "Could not look up a local original" }, t)
             null
         }
 
+    @TargetApi(Build.VERSION_CODES.R)
+    @Suppress("DEPRECATION")
+    private fun byPath(
+        context: Context,
+        operator: String,
+        path: String,
+        accept: (String) -> Boolean,
+    ): Row? =
+        query(
+            context,
+            MediaStore.Files.getContentUri("external"),
+            "${MediaStore.MediaColumns.DATA} $operator ?",
+            arrayOf(path),
+            accept,
+        )
+
+    // The first row whose path [accept] takes.
     @TargetApi(Build.VERSION_CODES.R)
     private fun query(
         context: Context,
         uri: Uri,
         selection: String?,
         args: Array<String>?,
+        accept: (String) -> Boolean,
     ): Row? {
         val extras =
             Bundle().apply {
@@ -183,17 +201,21 @@ internal object LocalOriginalTrash {
                 }
             }
         return context.contentResolver.query(uri, projection(), extras, null)?.use { c ->
-            if (!c.moveToFirst()) {
-                null
-            } else {
-                val rowUri =
-                    if (selection == null) uri else ContentUris.withAppendedId(uri, c.getLong(0))
-                Row(rowUri, c.getLong(1), c.getInt(2) == 1)
+            var row: Row? = null
+            while (row == null && c.moveToNext()) {
+                if (accept(c.getString(PATH_COLUMN).orEmpty())) {
+                    val rowUri =
+                        if (selection == null) uri
+                        else ContentUris.withAppendedId(uri, c.getLong(0))
+                    row = Row(rowUri, c.getLong(1), c.getInt(2) == 1)
+                }
             }
+            row
         }
     }
 
     private const val CONTENT_SCHEME = "content://"
+    private const val PATH_COLUMN = 3
     private const val CONFIRM_TRIES = 10
     private const val CONFIRM_POLL_MS = 300L
 }
