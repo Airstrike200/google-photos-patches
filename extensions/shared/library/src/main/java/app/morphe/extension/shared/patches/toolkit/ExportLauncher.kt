@@ -257,12 +257,13 @@ internal class ExportLauncher(
 
     private fun checkConnection(run: Run) {
         val warning =
-            ExportPreflight.network(
-                ExportPreflight.needsNetwork(run.items),
-                MediaExportEngine.isNetworkConnected(activity),
-                MediaExportEngine.isMeteredConnection(activity),
-                ExportPreflight.totalBytes(run.items),
-            )
+            ExportPreflight.wifi(OffloadPrefs(activity).wifiOnly(), WifiGuard.link(activity))
+                ?: ExportPreflight.network(
+                    ExportPreflight.needsNetwork(run.items),
+                    MediaExportEngine.isNetworkConnected(activity),
+                    MediaExportEngine.isMeteredConnection(activity),
+                    ExportPreflight.totalBytes(run.items),
+                )
         if (warning == null) {
             checkBatteryThenStart(run)
         } else {

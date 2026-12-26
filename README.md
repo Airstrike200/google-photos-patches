@@ -36,10 +36,25 @@ Morphe Settings is pulled in automatically whenever a patch needs it.
 Open it from **Morphe Settings → Storage**.
 
 - **Free up Google storage** — *Photos*: everything that uses storage, one album, or files in a phone folder. *Action*: **Free up storage** (keep a copy on the phone, re-upload it free, then trash the original that used storage) or **Save copies to this phone** (downloads to `Pictures/GooglePhotos_Export`, nothing is deleted).
+- **Wi-Fi only** (on by default) — a run waits while the phone is on mobile data, a metered hotspot or offline, then goes on by itself.
 - **Keep on the copy** — **Favourite**, **Archive** and **Albums** are carried onto the re-uploaded copy so favourites, archived items and album membership survive a free-up.
 - **Find duplicates**, **Backup profile**, **AI models**, **Diagnostics**, **Clear duplicate previews**, **Reset saved creations**, **Reset saved stories**, and the **export queue**.
 
 Real Pixel 8/9 Pro users need to switch *Backup Storage Profile* to **Original device** temporarily for cloud Video Boost. *"Free up space"* percentage shows local `/data` usage, not cloud quota.
+
+## Version 1.8.0: Wi-Fi only
+
+A new switch on the Free up Google storage page, **on by default**: a run downloads and uploads only on Wi-Fi. On mobile data, on a metered Wi-Fi (another phone's hotspot) or offline the queue waits, says "Waiting for Wi-Fi", and goes on by itself. Checked by running the queue, download and connection code against a stand-in for the phone and for Photos (Wi-Fi lost during downloads, during uploads, at the start, many times in a row, across a restart); not yet tested on a device.
+
+- **Downloads**: a download on the way is given up when Wi-Fi is lost and goes on from the same byte later. Losing Wi-Fi uses up none of an item's retries.
+- **Uploads**: Photos uploads what it was asked for on any connection, as far as its code shows, so its open upload requests are withdrawn off Wi-Fi and made again on Wi-Fi. This also holds while the queue is paused, and after Photos restarts. A replaced or cleared queue takes its unfinished uploads with it while the switch is on.
+- A few seconds of data can slip through at the moment Wi-Fi is lost. Checking and trashing go on, as they need next to no data.
+- A VPN counts as what it runs over. While waiting, the phone may sleep.
+- Android 15 limits this kind of background work to about 6 hours a day, waiting included; the queue is then paused until *Resume*. The same goes for a run Android closed half way, as before.
+- Fixed: when the last copies were saved just before the copying ended, the queue file did not say so until the first upload was confirmed. Had Photos been closed in between, they would have been copied a second time. Also in upstream.
+- Fixed: waiting offline no longer uses up the 5 tries for a favourite, archive or album.
+- When a run ends with uploads still going, the notification says how many are left instead of "complete".
+- Log lines: search `Wi-Fi only`.
 
 ## Version 1.7.0: back to one job
 
@@ -169,7 +184,7 @@ Based on kasimeka/morphe-patches v1.3.1, licensed GPLv3 with the Morphe section 
 - Google Photos only: the Busuu and CIB Pay patches and their sources were removed.
 - Original dates are kept on re-uploaded copies (above), with unit tests in `extensions/shared/library/src/test`.
 - **Back up photos only** brings back the video part of upstream's *Backup folder control* patch, which upstream removed before its first release. The camera folder part is left out.
-- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.7.0`, new release workflow, CI also runs the extension unit tests.
+- Renamed (the NOTICE does not allow the Morphe name as a project's name), new metadata and version `1.8.0`, new release workflow, CI also runs the extension unit tests.
 
 All other behaviour, including every option in the storage toolkit, is unchanged.
 
@@ -188,8 +203,8 @@ The patches file is written to `patches/build/libs/patches-<version>.mpp`. `scri
 ## Publishing a release
 
 1. Create `Airstrike200/google-photos-patches` on GitHub and push this repository to its default branch (`main`).
-2. Make sure `version` in `gradle.properties` is the one you want (currently `1.7.0`).
-3. `git tag v1.7.0 && git push origin v1.7.0`.
+2. Make sure `version` in `gradle.properties` is the one you want (currently `1.8.0`).
+3. `git tag v1.8.0 && git push origin v1.8.0`.
 
 The Release workflow builds and tests, attaches `patches-1.7.0.mpp` to a GitHub release, and commits the regenerated `patches-bundle.json` and `patches-list.json` back to the default branch. The committed copies of those two files point at the v1.4.5 release that step creates, so they are only valid once it has run.
 

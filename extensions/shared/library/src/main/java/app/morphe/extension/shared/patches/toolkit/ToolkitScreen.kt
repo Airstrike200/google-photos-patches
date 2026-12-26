@@ -98,6 +98,7 @@ internal class ToolkitScreen(
             rows.card {
                 addView(sourceField.view)
                 addView(actionField.view)
+                addView(wifiOnlyRow())
             }
         )
 
@@ -157,6 +158,19 @@ internal class ToolkitScreen(
                 val next = if (checked) now + part else now - part
                 prefs.setCarried(next)
             }
+        }
+    }
+
+    private fun wifiOnlyRow(): View {
+        val prefs = OffloadPrefs(activity)
+        return rows.switchRow(
+            "Wi-Fi only",
+            "Download and upload only on Wi-Fi. On mobile data or a metered hotspot the queue " +
+                "waits, then goes on by itself.",
+            prefs.wifiOnly(),
+        ) { checked ->
+            prefs.setWifiOnly(checked)
+            WifiGuard.settingChanged(activity)
         }
     }
 
@@ -283,6 +297,7 @@ internal class ToolkitScreen(
                     snap.pendingCount + snap.activeCount,
                     snap.downloadedBytes,
                     snap.totalEstimatedBytes,
+                    snap.statusNote,
                 )
             main.post { queueSummary.text = line?.text ?: NOTHING_QUEUED }
         }
